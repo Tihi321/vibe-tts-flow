@@ -1,0 +1,21 @@
+{"ts":"2026-12-14T09:42:20Z","actor":"director-scribe","type":"plan.created","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"plan created"}
+{"ts":"2026-12-14T09:42:20Z","actor":"director-scribe","type":"plan.approved","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"user approved the plan"}
+{"ts":"2026-12-14T09:42:57Z","actor":"implement","type":"implement.started","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"working on master, no branch"}
+{"ts":"2026-12-14T09:44:19Z","actor":"implement","type":"slice.started","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"T1 shared names","data":{"tasks":["T1"]}}
+{"ts":"2026-12-14T09:46:31Z","actor":"implement","type":"slice.done","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"T1 done, checked: 113 pairs, 154303394 bytes","data":{"tasks":["T1"]}}
+{"ts":"2026-12-14T09:47:12Z","actor":"implement","type":"slice.started","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"T2 started","data":{"tasks":["T2"]}}
+{"ts":"2026-12-14T09:47:12Z","actor":"implement","type":"slice.started","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"T3 started","data":{"tasks":["T3"]}}
+{"ts":"2026-12-14T09:47:12Z","actor":"implement","type":"slice.started","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"T4 started","data":{"tasks":["T4"]}}
+{"ts":"2026-12-14T09:47:12Z","actor":"implement","type":"slice.started","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"T5 started","data":{"tasks":["T5"]}}
+{"ts":"2026-12-14T09:47:12Z","actor":"implement","type":"slice.started","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"T6 started","data":{"tasks":["T6"]}}
+{"ts":"2026-12-14T09:48:27Z","actor":"implement","type":"slice.done","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"T3 done","data":{"tasks":["T3"]}}
+{"ts":"2026-12-14T09:48:27Z","actor":"implement","type":"slice.done","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"T6 done","data":{"tasks":["T6"]}}
+{"ts":"2026-12-14T09:53:49Z","actor":"implement","type":"slice.done","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"T4 done","data":{"tasks":["T4"]}}
+{"ts":"2026-12-14T09:55:02Z","actor":"implement","type":"slice.done","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"T5 done","data":{"tasks":["T5"]}}
+{"ts":"2026-12-14T10:07:06Z","actor":"implement","type":"slice.done","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"T2 done","data":{"tasks":["T2"]}}
+{"ts":"2026-12-14T10:16:21Z","actor":"implement","type":"verify.passed","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"V1-V5 pass, V6 exe ok, build.ps1 not run"}
+{"ts":"2026-12-14T10:16:38Z","actor":"implement","type":"changelog.written","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"changelog written, status left in-progress"}
+{"ts":"2026-12-14T12:46:27Z","actor":"director-scribe","type":"checker.verdict","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"check 1 FAIL: two minor points, no blocker or major","data":{"verdict":"fail","minor":2}}
+{"ts":"2026-12-14T12:46:27Z","actor":"director-scribe","type":"checker.verdict","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"re-check 1 FAIL: one minor leftover","data":{"verdict":"fail","minor":1}}
+{"ts":"2026-12-14T12:46:27Z","actor":"director-scribe","type":"checker.verdict","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"re-check 2 PASS","data":{"verdict":"pass"}}
+{"ts":"2026-12-14T12:46:27Z","actor":"director-scribe","type":"ticket.done","request":"REQ-0003","ticket":"VTF-10-kitten-tts-2-mini","detail":"plan done after PASS re-check 2; not committed"}
