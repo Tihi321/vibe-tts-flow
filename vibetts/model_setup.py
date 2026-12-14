@@ -1,7 +1,8 @@
-"""Download the Kokoro, Supertonic and Higgs model files (also a CLI: python -m vibetts.model_setup)."""
+"""Download the Kokoro, Supertonic, Higgs and Kitten model files (also a CLI: python -m vibetts.model_setup)."""
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import shutil
 import sys
@@ -13,6 +14,7 @@ import requests
 
 from vibetts.config import ROOT
 from vibetts import higgs as _higgs
+from vibetts import kitten as _kitten
 from vibetts.supertonic import MODEL_FILES, REPO, REVISION
 
 BASE_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
@@ -27,6 +29,8 @@ DEFAULT_MODEL = "int8"
 SUPERTONIC_BASE_URL = f"https://huggingface.co/{REPO}/resolve/{REVISION}/"
 HIGGS_MODEL_FILES = _higgs.MODEL_FILES
 HIGGS_BASE_URL = f"https://huggingface.co/{_higgs.REPO}/resolve/{_higgs.REVISION}/"
+KITTEN_MODEL_FILES = _kitten.MODEL_FILES
+KITTEN_BASE_URL = f"https://huggingface.co/{_kitten.REPO}/resolve/{_kitten.REVISION}/"
 DISK_MARGIN = 64 * 1024 * 1024  # room for .part files, metadata and the voices
 USER_AGENT = "vibetts-setup"
 _CHUNK = 256 * 1024
@@ -98,8 +102,10 @@ def _stream_to(url: str, target: Path, progress: ProgressFn | None,
 
 def download(filename: str, dest_dir: Path, progress: ProgressFn | None = None,
              cancel: threading.Event | None = None, expected_size: int | None = None,
-             url: str | None = None) -> Path:
-    """Fetch `url` (default: the Kokoro release URL of `filename`) to dest_dir/filename."""
+             url: str | None = None, sha256: str | None = None) -> Path:
+    """Fetch `url` (default: the Kokoro release URL of `filename`) to dest_dir/filename.
+
+    With `sha256` the downloaded file must match it, else SetupError and no file is left."""
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     final = dest_dir / filename
@@ -111,6 +117,14 @@ def download(filename: str, dest_dir: Path, progress: ProgressFn | None = None,
         if expected_size and part.stat().st_size != expected_size:
             raise SetupError(f"{filename}: got {part.stat().st_size} bytes, "
                              f"expected {expected_size}")
+        if sha256:
+            digest = hashlib.sha256()
+            with open(part, "rb") as fh:
+                for block in iter(lambda: fh.read(_CHUNK), b""):
+                    digest.update(block)
+            if digest.hexdigest() != sha256.lower():
+                raise SetupError(f"{filename}: checksum mismatch (the file is not the pinned "
+                                 f"version); try again later")
         os.replace(part, final)
     except BaseException:
         try:
@@ -138,7 +152,8 @@ def _missing(dest_dir: Path, table: tuple[tuple[str, int], ...]) -> list[str]:
 
 def _download_set(dest_dir: Path, table: tuple[tuple[str, int], ...], base_url: str,
                   progress: ProgressFn | None, cancel: threading.Event | None,
-                  check_space: bool = False) -> None:
+                  check_space: bool = False, urls: dict[str, str] | None = None,
+                  sha256: dict[str, str] | None = None) -> None:
     """Fetch the missing files of `table`; progress covers all of them together."""
     dest_dir = Path(dest_dir)
     missing = set(_missing(dest_dir, table))
@@ -161,7 +176,8 @@ def _download_set(dest_dir: Path, table: tuple[tuple[str, int], ...], base_url: 
         target = dest_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         download(target.name, target.parent, part_progress, cancel, size,
-                 url=base_url + rel)
+                 url=(urls or {}).get(rel) or base_url + rel,
+                 sha256=(sha256 or {}).get(rel))
         base += size
 
 
@@ -238,6 +254,31 @@ def delete_higgs(dest_dir: Path) -> None:
     _delete_set(dest_dir, HIGGS_MODEL_FILES)
 
 
+# ---------------------------------------------------------------- Kitten
+
+def kitten_files() -> tuple[tuple[str, int], ...]:
+    return KITTEN_MODEL_FILES
+
+
+def kitten_missing(dest_dir: Path) -> list[str]:
+    """Relative paths of the Kitten files that are not installed (or have the wrong size)."""
+    return _missing(dest_dir, KITTEN_MODEL_FILES)
+
+
+def download_kitten(dest_dir: Path, progress: ProgressFn | None = None,
+                    cancel: threading.Event | None = None) -> None:
+    """Fetch the missing Kitten files (about 154 MB), each checked by SHA-256.
+
+    OSError when the disk is short of space."""
+    _download_set(dest_dir, KITTEN_MODEL_FILES, KITTEN_BASE_URL, progress, cancel,
+                  check_space=True, urls=_kitten.FILE_URLS, sha256=_kitten.SHA256)
+
+
+def delete_kitten(dest_dir: Path) -> None:
+    """Remove the Kitten files and any subfolders left empty."""
+    _delete_set(dest_dir, KITTEN_MODEL_FILES)
+
+
 # ---------------------------------------------------------------- CLI
 
 def _cli_progress(label: str) -> ProgressFn:
@@ -261,10 +302,23 @@ def main(argv: list[str] | None = None) -> int:
                     help="download the Supertonic 3 files instead of Kokoro")
     ap.add_argument("--higgs", action="store_true",
                     help="download the Higgs Audio v3 files (3.85 GB) instead of Kokoro")
+    ap.add_argument("--kitten", action="store_true",
+                    help="download the Kitten TTS 2 Mini files (154 MB) instead of Kokoro")
     ap.add_argument("--dest", default=None,
-                    help="target folder (default: <app>/models, models/supertonic-3 or "
-                         "models/higgs-audio-v3)")
+                    help="target folder (default: <app>/models, models/supertonic-3, "
+                         "models/higgs-audio-v3 or models/kitten-tts-2-mini)")
     args = ap.parse_args(argv)
+    if args.kitten:
+        dest = Path(args.dest) if args.dest else ROOT / "models" / "kitten-tts-2-mini"
+        try:
+            print(f"kitten-tts-2-mini: {len(kitten_missing(dest))} file(s) to download...",
+                  flush=True)
+            download_kitten(dest, _cli_progress("kitten-tts-2-mini"))
+            print(f"  {dest}", flush=True)
+        except (SetupError, DownloadCancelled, OSError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        return 0
     if args.higgs:
         dest = Path(args.dest) if args.dest else ROOT / "models" / "higgs-audio-v3"
         try:

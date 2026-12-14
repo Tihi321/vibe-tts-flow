@@ -17,10 +17,11 @@ from . import docload, model_setup
 from .config import (ALL_LANGUAGES, DEFAULT_KOKORO_VOICES, DEFAULT_LANGUAGE_VOICES,
                      DEFAULT_SUPERTONIC_VOICE, EXPORT_FORMATS, EXTENSION_ID_RE, HIGGS_LANGUAGES,
                      HIGGS_PREFIX, HIGGS_PRESETS, HIGGS_TEMPERATURE_RANGE, HIGGS_VOICE_NAME_RE,
-                     KOKORO_LANGUAGES, LANGUAGE_NAMES, MCP_DEFAULT_PORT, MP3_BITRATES, READ_AUTO,
-                     READER_DEFAULT_PORT, ROOT, SUPERTONIC_LANGUAGES, SUPERTONIC_PREFIX,
-                     SUPERTONIC_STEPS_RANGE, SUPERTONIC_VOICES, Config, export_folder,
-                     is_higgs_voice, is_supertonic_voice, kokoro_voice_lang, resolve_path,
+                     KITTEN_LANGUAGES, KOKORO_LANGUAGES, LANGUAGE_NAMES,
+                     MCP_DEFAULT_PORT, MP3_BITRATES, READ_AUTO, READER_DEFAULT_PORT, ROOT,
+                     SUPERTONIC_LANGUAGES, SUPERTONIC_PREFIX, SUPERTONIC_STEPS_RANGE,
+                     SUPERTONIC_VOICES, Config, export_folder, is_higgs_voice, is_kitten_voice,
+                     is_supertonic_voice, kitten_voice_ids, kokoro_voice_lang, resolve_path,
                      snap_bitrate, voice_fits_language)
 from .export import ExportBusy, ExportCancelled, ExportProgress, ExportRequest
 from .hotkeys import parse_chord
@@ -33,9 +34,10 @@ except ImportError:  # pragma: no cover
 
 log = logging.getLogger(__name__)
 
-TABS = ("general", "voice", "export", "kokoro", "supertonic", "higgs", "mcp", "reader", "about")
+TABS = ("general", "voice", "export", "kokoro", "supertonic", "kitten", "higgs", "mcp", "reader",
+        "about")
 TAB_TITLES = {"general": "General", "voice": "Voice", "export": "Export", "kokoro": "Kokoro",
-              "supertonic": "Supertonic", "higgs": "Higgs", "mcp": "Agents (MCP)",
+              "supertonic": "Supertonic", "kitten": "Kitten", "higgs": "Higgs", "mcp": "Agents (MCP)",
               "reader": "Reader", "about": "About"}
 SCROLL_TABS = ("voice", "export", "reader")
 PILL_POSITIONS = ("top", "bottom")
@@ -135,11 +137,18 @@ READ_AUTO_LABEL = "Auto (detect language)"
 EXPORT_LANG_AUTO = "Auto"
 ENGINE_SUPERTONIC, ENGINE_KOKORO, ENGINE_HIGGS, ENGINE_OFF = (
     "Supertonic", "Kokoro", "Higgs", "Off")
+ENGINE_KITTEN = "Kitten"
 OFF_SUFFIX = " (off)"
 SUPERTONIC_NOTE = ("Supertonic 3 by Supertone: 31 languages, about 400 MB. "
                    "Model licence OpenRAIL-M.")
 SUPERTONIC_HINT = "Download Supertonic in the Supertonic tab"
 HIGGS_VOICE_HINT = "Download Higgs in the Higgs tab"
+KITTEN_NOTE = ("Kitten TTS 2 Mini by KittenML: 15 languages, about 154 MB. A shared English name "
+               "(such as Eleanor) in another language's row speaks that row's language. Licence "
+               "not confirmed: the model card says Apache-2.0, but the project README points to "
+               "the Stellon Labs Community License, so anyone planning commercial use must check "
+               "with KittenML first.")
+KITTEN_VOICE_HINT = "Download Kitten in the Kitten tab"
 HIGGS_NOTE = ("Higgs Audio v3 by Boson AI: about 94 languages and voice cloning from your own "
               "clips. About 3.85 GB download and about 5 GB of RAM while loaded. It is slower "
               "than real time on a CPU, so live reads pause between sentences (exports are "
@@ -192,6 +201,7 @@ def engine_choices(code: str) -> list[str]:
     """Each engine is offered only for the languages it reads."""
     return [*([ENGINE_SUPERTONIC] if code in SUPERTONIC_LANGUAGES else []),
             *([ENGINE_KOKORO] if code in KOKORO_LANGUAGES.values() else []),
+            *([ENGINE_KITTEN] if code in KITTEN_LANGUAGES else []),
             *([ENGINE_HIGGS] if code in HIGGS_LANGUAGES else []),
             ENGINE_OFF]
 
@@ -201,6 +211,8 @@ def engine_of(voice: str) -> str:
         return ENGINE_OFF
     if is_supertonic_voice(voice):
         return ENGINE_SUPERTONIC
+    if is_kitten_voice(voice):
+        return ENGINE_KITTEN
     return ENGINE_HIGGS if is_higgs_voice(voice) else ENGINE_KOKORO
 
 
@@ -421,6 +433,10 @@ class SettingsHooks:
     supertonic_dir: Callable[[], Path] = lambda: ROOT / "models" / "supertonic-3"
     supertonic_present: Callable[[], bool] = lambda: False
     supertonic_changed: Callable[[], None] = lambda: None
+    # Kitten model files (download / delete run from the Kitten tab)
+    kitten_dir: Callable[[], Path] = lambda: ROOT / "models" / "kitten-tts-2-mini"
+    kitten_present: Callable[[], bool] = lambda: False
+    kitten_changed: Callable[[], None] = lambda: None
     # Higgs model files and the user's own voice clips (the Higgs tab)
     higgs_dir: Callable[[], Path] = lambda: ROOT / "models" / "higgs-audio-v3"
     higgs_present: Callable[[], bool] = lambda: False
@@ -513,6 +529,8 @@ class SettingsWindow:
         self._st_busy = False
         self._st_cancel = threading.Event()
         self._st_sync = False
+        self._kt_busy = False
+        self._kt_cancel = threading.Event()
         self._hg_busy = False
         self._hg_cancel = threading.Event()
         self._hg_sync = False
@@ -527,6 +545,7 @@ class SettingsWindow:
         self._kokoro_voices: list[str] = []
         self._st_memory: dict[str, str] = {}
         self._hg_memory: dict[str, str] = {}
+        self._kt_memory: dict[str, str] = {}
         self._voice_sync = False
 
     # -- public -----------------------------------------------------------
@@ -561,6 +580,8 @@ class SettingsWindow:
             pass
         if download and tab == "supertonic":
             self._st_download()
+        elif download and tab == "kitten":
+            self._kt_download()
         elif download and tab == "higgs":
             self._hg_download()
         elif download and not self._busy:
@@ -574,6 +595,7 @@ class SettingsWindow:
             self._safe_ui(self._follow_config)
             self._safe_ui(self._refresh_files)
             self._safe_ui(self._refresh_supertonic)
+            self._safe_ui(self._refresh_kitten)
             self._safe_ui(self._refresh_higgs)
             self._safe_ui(self._load_voices)
             self._safe_ui(self._refresh_export)
@@ -687,6 +709,7 @@ class SettingsWindow:
         self._build_export(frames["export"])
         self._build_kokoro(frames["kokoro"])
         self._build_supertonic(frames["supertonic"])
+        self._build_kitten(frames["kitten"])
         self._build_higgs(frames["higgs"])
         self._build_mcp(frames["mcp"])
         self._build_reader(frames["reader"])
@@ -863,6 +886,10 @@ class SettingsWindow:
             self._sel_engine.set(engine)
             if engine == ENGINE_SUPERTONIC:
                 voices = [SUPERTONIC_PREFIX + v for v in SUPERTONIC_VOICES]
+            elif engine == ENGINE_KITTEN:
+                voices = kitten_voice_ids(code)
+                if voice not in voices:
+                    voices.insert(0, voice)
             elif engine == ENGINE_HIGGS:
                 voices = list(self._higgs_choices())
                 if voice not in voices:
@@ -909,10 +936,14 @@ class SettingsWindow:
             self._st_memory[code] = old
         elif is_higgs_voice(old):
             self._hg_memory[code] = old
+        elif is_kitten_voice(old):
+            self._kt_memory[code] = old
         if engine == ENGINE_OFF:
             new = ""
         elif engine == ENGINE_KOKORO:
             new = DEFAULT_KOKORO_VOICES[code]
+        elif engine == ENGINE_KITTEN:
+            new = self._kt_memory.get(code) or kitten_voice_ids(code)[0]
         elif engine == ENGINE_HIGGS:
             new = self._hg_memory.get(code) or self._higgs_choices()[0]
         else:
@@ -950,6 +981,8 @@ class SettingsWindow:
         if any(is_supertonic_voice(v) for v in voices) and not present(
                 self.hooks.supertonic_present):
             lines.append(SUPERTONIC_HINT)
+        if any(is_kitten_voice(v) for v in voices) and not present(self.hooks.kitten_present):
+            lines.append(KITTEN_VOICE_HINT)
         if any(is_higgs_voice(v) for v in voices) and not present(self.hooks.higgs_present):
             lines.append(HIGGS_VOICE_HINT)
         code = self._sel_code
@@ -1685,6 +1718,143 @@ class SettingsWindow:
         self._st_changed()
         self._set_status("Supertonic deleted.")
 
+    # -- Kitten -------------------------------------------------------------
+    def _build_kitten(self, f: ttk.Frame) -> None:
+        mm = ttk.LabelFrame(f, text="Kitten TTS 2 Mini model", padding=10)
+        mm.pack(fill="x")
+        ttk.Label(mm, text=KITTEN_NOTE, wraplength=580, justify="left").pack(anchor="w")
+        self._kt_status = ttk.Label(mm, text="")
+        self._kt_status.pack(anchor="w", pady=(8, 0))
+        btns = ttk.Frame(mm)
+        btns.pack(fill="x", pady=(8, 0))
+        self._kt_dl_btn = ttk.Button(btns, text="Download", command=self._kt_download,
+                                     style="Accent.TButton" if sv_ttk else "TButton")
+        self._kt_dl_btn.pack(side="left")
+        self._kt_del_btn = ttk.Button(btns, text="Delete", command=self._kt_delete)
+        self._kt_del_btn.pack(side="left", padx=6)
+        self._kt_progress = ttk.Progressbar(btns, mode="determinate", length=160, maximum=100)
+        self._kt_progress.pack(side="left", padx=(12, 6))
+        self._kt_cancel_btn = ttk.Button(btns, text="Cancel", command=self._kt_cancel.set,
+                                         state="disabled")
+        self._kt_cancel_btn.pack(side="left")
+        ttk.Button(btns, text="Open folder", command=self._safe_call(self._open_kitten)).pack(
+            side="right")
+        self._kt_progress_label = ttk.Label(mm, text="")
+        self._kt_progress_label.pack(anchor="w", pady=(4, 0))
+
+    def _open_kitten(self) -> None:
+        folder = self.hooks.kitten_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        os.startfile(str(folder))  # type: ignore[attr-defined]
+
+    def _refresh_kitten(self) -> None:
+        """Status line, button states and the hint on the Voice tab."""
+        folder = Path(self.hooks.kitten_dir())
+        try:
+            missing = list(model_setup.kitten_missing(folder))
+        except Exception:
+            log.debug("kitten status failed", exc_info=True)
+            missing = ["?"]
+        size = 0
+        try:
+            if folder.exists():
+                size = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+        except OSError:
+            pass
+        if not missing:
+            text = f"Installed ({_fmt_size(size)} on disk)"
+        elif size == 0:
+            text = "Not installed"
+        else:
+            text = f"Incomplete ({len(missing)} files missing, {_fmt_size(size)} on disk)"
+        self._kt_status.configure(text=text)
+        idle = not self._kt_busy
+        self._kt_dl_btn.configure(state="normal" if idle and missing else "disabled")
+        self._kt_del_btn.configure(state="normal" if idle and (size or not missing) else "disabled")
+        self._refresh_voice_hint()
+
+    def _set_kt_busy(self, busy: bool, text: str = "") -> None:
+        self._kt_busy = busy
+        self._kt_cancel_btn.configure(state="normal" if busy else "disabled")
+        self._kt_progress_label.configure(text=text)
+        if not busy:
+            self._kt_progress.configure(value=0)
+        self._kt_cancel.clear()
+        if busy:
+            self._kt_dl_btn.configure(state="disabled")
+            self._kt_del_btn.configure(state="disabled")
+
+    def _kt_progress_cb(self) -> Callable[[int, int | None], None]:
+        def cb(done: int, total: int | None) -> None:
+            def ui() -> None:
+                try:
+                    if total:
+                        text = f"Downloading Kitten: {done / 1e6:.0f} / {total / 1e6:.0f} MB"
+                        self._kt_progress.configure(mode="determinate",
+                                                    value=100.0 * done / total)
+                    else:
+                        text = f"Downloading Kitten: {done / 1e6:.0f} MB"
+                    self._kt_progress_label.configure(text=text)
+                except tk.TclError:
+                    pass
+            self._post(ui)
+        return cb
+
+    def _kt_changed(self) -> None:
+        try:
+            self.hooks.kitten_changed()
+        except Exception:
+            log.exception("kitten_changed failed")
+        self._refresh_kitten()
+        self._load_voices()
+
+    def _kt_download(self) -> None:
+        if self._kt_busy:
+            return
+        cancel = self._kt_cancel
+        cb = self._kt_progress_cb()
+        folder = self.hooks.kitten_dir()
+        self._set_kt_busy(True, "Downloading Kitten...")
+
+        def run() -> None:
+            error: Exception | None = None
+            try:
+                model_setup.download_kitten(folder, cb, cancel)
+            except Exception as e:  # noqa: BLE001
+                error = e
+
+            def finish() -> None:
+                self._set_kt_busy(False)
+                if isinstance(error, model_setup.DownloadCancelled):
+                    self._refresh_kitten()
+                    self._set_status("Download cancelled.")
+                elif error is not None:
+                    self._refresh_kitten()
+                    messagebox.showerror("Download failed", str(error), parent=self.top)
+                else:
+                    self._kt_changed()
+                    self._set_status("Kitten downloaded.")
+            self._post(lambda: self._safe_ui(finish))
+
+        self._spawn(run)
+
+    def _kt_delete(self) -> None:
+        if self._kt_busy:
+            return
+        if not messagebox.askyesno("Delete Kitten", "Delete the Kitten model files?",
+                                   parent=self.top):
+            return
+        self.hooks.stop()
+        try:
+            model_setup.delete_kitten(self.hooks.kitten_dir())
+        except OSError as e:
+            messagebox.showerror("Delete failed", f"{e}\n\nQuit VibeTTS first if the model is "
+                                 "in use.", parent=self.top)
+            self._refresh_kitten()
+            return
+        self._kt_changed()
+        self._set_status("Kitten deleted.")
+
     # -- Higgs ------------------------------------------------------------------
     def _build_higgs(self, f: ttk.Frame) -> None:
         mm = ttk.LabelFrame(f, text="Higgs Audio v3 model", padding=10)
@@ -2172,7 +2342,8 @@ class SettingsWindow:
             listed = []
         self._hg_voices = [v for v in listed if is_higgs_voice(v)]
         self._kokoro_voices = [v for v in listed
-                               if not is_supertonic_voice(v) and not is_higgs_voice(v)]
+                               if not is_supertonic_voice(v) and not is_higgs_voice(v)
+                               and not is_kitten_voice(v)]
         self._sync_voice_rows()
 
     def _refresh_files(self) -> None:
@@ -2320,7 +2491,7 @@ class SettingsWindow:
     def _build_about(self, f: ttk.Frame) -> None:
         ttk.Label(f, text="VibeTTS", font=("Segoe UI", 16, "bold")).pack(anchor="w")
         ttk.Label(f, text=f"Version {self.hooks.version}").pack(anchor="w", pady=(2, 8))
-        ttk.Label(f, text="Local text-to-speech with Kokoro-82M (Apache 2.0), Supertonic 3 (OpenRAIL-M) and Higgs Audio v3 (Boson non-commercial licence).",
+        ttk.Label(f, text="Local text-to-speech with Kokoro-82M (Apache 2.0), Supertonic 3 (OpenRAIL-M), Kitten TTS 2 Mini (licence not confirmed, see the Kitten tab) and Higgs Audio v3 (Boson non-commercial licence).",
                   wraplength=600, justify="left").pack(anchor="w")
         ttk.Label(f, text=f"App folder: {ROOT}", wraplength=600, justify="left").pack(
             anchor="w", pady=(6, 0))
@@ -2355,6 +2526,7 @@ class SettingsWindow:
                 self._set_form_var(key, value)
         self._load_voices()
         self._refresh_supertonic()
+        self._refresh_kitten()
         self._refresh_higgs()
         self._refresh_export()
         self._refresh_mcp()

@@ -1,6 +1,6 @@
 # VibeTTS
 
-Read selected text aloud on Windows with a local voice. Select text in any app, press **Alt+Win**, and it is spoken right away; press again (or **Esc**) to stop. Runs [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (English, Spanish, French, Hindi, Italian, Portuguese) and [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) (31 languages, including Croatian), plus an optional third engine, Higgs Audio v3 (about 100 languages), on the CPU through ONNX Runtime: no GPU, no account, no cloud.
+Read selected text aloud on Windows with a local voice. Select text in any app, press **Alt+Win**, and it is spoken right away; press again (or **Esc**) to stop. Runs [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (English, Spanish, French, Hindi, Italian, Portuguese) and [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) (31 languages, including Croatian), plus two optional engines, Higgs Audio v3 (about 100 languages) and [Kitten TTS 2 Mini](https://huggingface.co/KittenML/kitten-tts-2-mini) (15 languages, 68 voices), on the CPU through ONNX Runtime: no GPU, no account, no cloud.
 
 Sister app of [VibeFlow](https://github.com/Tihi321/vibe-whisper-flow) (voice â†’ text). VibeTTS goes the other way (text â†’ voice); text translation is planned next.
 
@@ -8,7 +8,7 @@ Sister app of [VibeFlow](https://github.com/Tihi321/vibe-whisper-flow) (voice â†
 
 - System-wide hotkey: reads the current selection, falls back to the clipboard when nothing is selected
 - Streams sentence by sentence: the first audio plays about 0.4 s after the text is grabbed, the rest is generated while it speaks (Kokoro runs ~8x faster than real time on a Ryzen AI Max+ 395)
-- Three engines, one voice per language: **Kokoro** (English, Spanish, French, Hindi, Italian, Portuguese), **Supertonic 3** (31 languages, 10 voices F1..F5 / M1..M5) and the optional **Higgs Audio v3** (about 100 languages, presets F1 F2 M1 M2 plus your own voices; slower than real time on a CPU, see below). The language of each read is detected from the text; a tray switch forces one language, and any language can be turned off
+- Four engines, one voice per language: **Kokoro** (English, Spanish, French, Hindi, Italian, Portuguese), **Supertonic 3** (31 languages, 10 voices F1..F5 / M1..M5), the optional **Higgs Audio v3** (about 100 languages, presets F1 F2 M1 M2 plus your own voices; slower than real time on a CPU, see below) and the optional **Kitten TTS 2 Mini** (15 languages, 68 voices, about 6 to 11x real time). Voices from different engines can be mixed, one voice per language. The language of each read is detected from the text; a tray switch forces one language, and any language can be turned off
 - All audio is 44.1 kHz mono (Supertonic natively, Kokoro resampled up from 24 kHz)
 - Speed, pause between sentences, volume, output device
 - Export to an audio file (WAV or MP3, 44.1 kHz): type or paste text, or open a .txt, .md, .html, .docx, .epub or .pdf document (Settings > Export)
@@ -25,6 +25,7 @@ Sister app of [VibeFlow](https://github.com/Tihi321/vibe-whisper-flow) (voice â†
 - About 120 MB for the Kokoro int8 model and voices, downloaded from the Settings window
 - Optional: about 400 MB for Supertonic 3 (most languages, and English if you prefer it), downloaded from **Settings > Supertonic**
 - Optional: 3.85 GB for Higgs Audio v3 (about 100 languages) and 4 to 5 GB of free RAM while it is loaded, downloaded from **Settings > Higgs**
+- Optional: 154 MB for Kitten TTS 2 Mini (15 languages, 68 voices) and about 0.8 GB of RAM while it is in use, downloaded from **Settings > Kitten**. Its licence is not confirmed, see License below
 
 ## Install
 
@@ -39,6 +40,7 @@ pip install -r requirements.txt
 python -m vibetts.model_setup            # add --model fp32 for the larger model
 python -m vibetts.model_setup --supertonic   # optional: Supertonic 3 (most languages), ~400 MB into .\models\supertonic-3
 python -m vibetts.model_setup --higgs        # optional: Higgs Audio v3 (~100 languages), 3.85 GB into .\models\higgs-audio-v3
+python -m vibetts.model_setup --kitten       # optional: Kitten TTS 2 Mini (15 languages, 68 voices), 154 MB into .\models\kitten-tts-2-mini
 ```
 
 ## Run
@@ -85,10 +87,10 @@ The same setting as `.mcp.json`: `{"mcpServers": {"vibetts": {"type": "http", "u
 | `synthesize_to_file` | Turns `text` or a document `path` into a 44.1 kHz `.wav` / `.mp3` file. Optional: `output`, `format`, `voice`, `lang`, `speed`, `overwrite`. Returns the path, duration, size, voice and language |
 | `speak` | Reads text aloud on your speakers, like the hotkey, and replaces what is playing. Optional: `voice`, `lang`, `speed`. With `wait = true` it returns when it has finished |
 | `synthesize_batch` | Many short clips in one call: `items` = `[{text, output, voice?, lang?, speed?}]` (absolute `output` paths ending in `.wav` / `.mp3`), optional `overwrite`. The model is loaded once and stays loaded; up to 500 items; runs in the same one-at-a-time export queue (it pauses while the app reads aloud). Returns one `{output, duration_s, ok, error}` per item; a failing item does not stop the others |
-| `list_voices` | `voices` (`id`, `label`, `engine`, `languages`), the 31 `languages` (`code`, `name`), the configured `language_voices` (language code -> voice, empty = Off), `read_language` and `supertonic_installed` |
+| `list_voices` | `voices` (`id`, `label`, `engine`, `languages`), the 31 `languages` (`code`, `name`), the configured `language_voices` (language code -> voice, empty = Off), `read_language`, `supertonic_installed` and `kitten_installed` |
 | `stop` | Stops reading; `cancel_export = true` also cancels a running export |
 
-`voice` takes a Kokoro id (`af_heart`, each reads one language: `a*`/`b*` English, `e*` Spanish, `f*` French, `h*` Hindi, `i*` Italian, `p*` Portuguese) a Supertonic id (`supertonic:F1` .. `supertonic:M5`, needs the Supertonic download) or a Higgs id (`higgs:F1`, `higgs:F2`, `higgs:M1`, `higgs:M2`, or `higgs:<name>` for your own voice; needs the Higgs download, and is slower than real time on a CPU). `lang` is any code `list_voices` returns (the 31 Supertonic codes plus the Higgs ones such as `bs`, `sr`, `mk`, `ca`; Supertonic voices read only the 31, Higgs voices every code except `ja`). Leave both out to get what the hotkey would do: the language is detected from the text and read with that language's configured voice. A `lang` without a `voice` uses that language's configured voice; a Kokoro `voice` without `lang` reads its own language; a Kokoro `voice` with another `lang` is an error.
+`voice` takes a Kokoro id (`af_heart`, each reads one language: `a*`/`b*` English, `e*` Spanish, `f*` French, `h*` Hindi, `i*` Italian, `p*` Portuguese) a Supertonic id (`supertonic:F1` .. `supertonic:M5`, needs the Supertonic download) or a Higgs id (`higgs:F1`, `higgs:F2`, `higgs:M1`, `higgs:M2`, or `higgs:<name>` for your own voice; needs the Higgs download, and is slower than real time on a CPU), or a Kitten id (`kitten:giulia`; 15 languages, needs the Kitten download; `list_voices` shows the languages of each). `lang` is any code `list_voices` returns (the 31 Supertonic codes plus the Higgs ones such as `bs`, `sr`, `mk`, `ca`; Supertonic voices read only the 31, Higgs voices every code except `ja`). Leave both out to get what the hotkey would do: the language is detected from the text and read with that language's configured voice. A `lang` without a `voice` uses that language's configured voice; a Kokoro `voice` without `lang` reads its own language; a Kokoro `voice` with another `lang` is an error.
 
 **Security.** The server is off by default.
 
@@ -147,7 +149,7 @@ Only the extension with an id in `[reader] extension_ids` and pages served by th
 | Press **Alt+Win** with nothing selected | Reads the clipboard text (turn off in Settings) |
 | **Alt+Win** or **Esc** while reading | Stops |
 | Tray > **Language** | `Auto (detect language)` or `Always <language>` for each enabled language |
-| Tray > **Voices** / **Speed** | **Voices** has a submenu per enabled language (Off, its Kokoro voices, Supertonic voices, Higgs voices); changes apply to the next read |
+| Tray > **Voices** / **Speed** | **Voices** has a submenu per enabled language (Off, its Kokoro voices, Supertonic voices, Higgs voices, Kitten voices); changes apply to the next read |
 
 Pill colours: blue animated dots = starting / loading the model, violet = reading, green = done, red text = error.
 
@@ -191,10 +193,11 @@ VibeTTS waits until you release the hotkey (and any other modifier), saves the c
 | Kokoro-82M | English (American, British), Spanish, French, Hindi, Italian, Portuguese (Brazilian) | 41 (`af_heart`, `bf_emma`, `ef_dora`, `ff_siwis`, `pf_dora` ...) | 92 MB (int8) | ~8x real time |
 | Supertonic 3 | 31: English, Croatian, German, Slovenian, Spanish, French, Russian, Japanese ... | 10: F1..F5, M1..M5 | ~400 MB | ~11x real time |
 | Higgs Audio v3 (optional) | 100: 30 of Supertonic's 31 (not Japanese), plus Bosnian, Serbian, Macedonian, Albanian, Catalan and others | 4 presets (F1 F2 M1 M2) and your own clips | 3.85 GB | slower than real time on a CPU (see below) |
+| Kitten TTS 2 Mini (optional) | 15: English, German, Spanish, Italian, Portuguese, Russian, French, Hindi, Danish, Finnish, Korean, Dutch, Swedish, Swahili, Turkish. No Croatian, no Japanese | 68 (`kitten:eleanor`, `kitten:giulia` ...) | 154 MB | about 6 to 11x real time |
 
 Every language has its own voice, set in **Settings > Voice** (or `[speech.language_voices]` in `config.toml`): pick a language, then its engine (Supertonic, Kokoro where it reads that language, or Off) and voice. English defaults to Kokoro `af_heart`, every other language to Supertonic `F1`. A language set to **Off** is never read and never detected. Languages only Higgs reads (Bosnian, Serbian, Macedonian, Albanian, Catalan ...) start **Off** and offer Higgs or Off.
 
-Every read decides its language once, up front, from the whole text, among the enabled languages (all 31 by default). Detection is local and offline ([py3langid](https://github.com/adbar/py3langid)); very short text (under 4 words) counts as English, so a Croatian name in an English sentence does not switch voices. **Read** in Settings > Voice (or tray > **Language**) sets `Auto (detect language)` or `Always <language>`. Without the Supertonic download, a language falls back to its Kokoro default voice, or Kokoro English, with a hint to download Supertonic. A language set to a Higgs voice falls back the same way when Higgs is not installed (or the custom voice was deleted): to its Supertonic voice if Supertonic is installed and reads it, else Kokoro.
+Every read decides its language once, up front, from the whole text, among the enabled languages (all 31 by default). Detection is local and offline ([py3langid](https://github.com/adbar/py3langid)); very short text (under 4 words) counts as English, so a Croatian name in an English sentence does not switch voices. **Read** in Settings > Voice (or tray > **Language**) sets `Auto (detect language)` or `Always <language>`. Without the Supertonic download, a language falls back to its Kokoro default voice, or Kokoro English, with a hint to download Supertonic. A language set to a Higgs voice falls back the same way when Higgs is not installed (or the custom voice was deleted): to its Supertonic voice if Supertonic is installed and reads it, else Kokoro. A language set to a Kitten voice also falls back when Kitten is not installed: to its Supertonic voice `F1` if Supertonic is installed and reads the language, else its Kokoro voice, else Kokoro English, with the hint "Download Kitten in Settings".
 
 Detection only picks among languages py3langid knows. These enabled languages are never detected and are reached only through **Read > Always (language)**, tray > **Language**, or an explicit `lang` (CLI `--lang`, MCP `lang`): ast, ceb, ckb, kam, kea, luo, mhr, mi, ny, sd, umb. Closely related languages can be confused: Croatian text is still detected as Croatian with Bosnian and Serbian enabled in the samples tested here, but a Bosnian sample came out as Croatian, so use **Always Bosnian** for it.
 
@@ -217,7 +220,15 @@ Kokoro files come from the [kokoro-onnx](https://github.com/thewh1teagle/kokoro-
 - *Not done.* Numbers and dates are not normalised (one Croatian amount with thousands separators was misread in the spike), and the speed slider only approximates speed (a prompt tag with a weak effect).
 - *Licence.* The Higgs Audio v3 weights come under the Boson AI Higgs Audio v3 Research and Non-Commercial License: personal and hobbyist non-commercial use only. Distributing a product or app that uses them, or earning revenue from them, needs a commercial licence from Boson AI; this licence has no creator grant. VibeTTS only downloads the files on your request and does not redistribute them.
 
-**44.1 kHz.** Everything leaves the app at 44.1 kHz: Supertonic natively, Kokoro and Higgs (both 24 kHz) resampled up with [soxr](https://github.com/dofuuz/python-soxr), so there is one output stream and one export format.
+**Kitten TTS 2 Mini.** An optional fourth engine ([KittenML/kitten-tts-2-mini](https://huggingface.co/KittenML/kitten-tts-2-mini), int8 ONNX). Download it in **Settings > Kitten** (154 MB into `models\kitten-tts-2-mini`, every file checked by SHA-256) or with `python -m vibetts.model_setup --kitten`. It needs no new Python package. It works like the other engines (hotkey reads, export, book reader, Chrome extension, MCP, tray, `--voice kitten:<name>`), with these differences:
+
+- *Languages and voices.* 15 languages (English, German, Spanish, Italian, Portuguese, Russian, French, Hindi, Danish, Finnish, Korean, Dutch, Swedish, Swahili, Turkish) and 68 voice names, ids like `kitten:giulia`. **There is no Croatian voice in Kitten**: Croatian stays with Supertonic or Higgs (Kokoro has none either). Japanese is not offered with Kitten either (it would need five more packages); Supertonic reads Japanese. Nine English names (eleanor, martha, serena, iris, grace, edith, diana, otis, vincent) have voice data in English, Spanish, Italian, Portuguese, German and Russian only; in the last five they are listed after a language's own voices: `kitten:eleanor` in the German row speaks German.
+- *Speed and memory.* About 6 to 11x real time on a Ryzen AI Max+ 395; the model takes about 4 s to load and the engine about 0.8 GB of RAM while in use. It is unloaded when no language uses Kitten any more or its files are deleted.
+- *Cleaned audio.* The model's start-of-text pause is capped and real silence at the start is trimmed, which removes a stray sound some voices made before the first word. Voice loudness is evened out so mixing engines does not jump in volume.
+- *Not done.* Numbers and abbreviations are spelled out for English only (espeak reads digits in the other languages), no British English phonemes, and English words differ from the reference package on about 0.7 % of words. Nobody has listened to every voice yet; some quiet voices are boosted by 10 dB or more and may carry more hiss.
+- *Licence.* Not confirmed, see License below.
+
+**44.1 kHz.** Everything leaves the app at 44.1 kHz: Supertonic natively, Kokoro, Higgs and Kitten (all 24 kHz) resampled up with [soxr](https://github.com/dofuuz/python-soxr), so there is one output stream and one export format.
 
 ## Portable build (exe)
 
@@ -259,6 +270,8 @@ Supertonic has its own **Supertonic** tab with the same download, delete and sta
 | Croatian (or other) text is read by the English voice | Supertonic is not downloaded (Settings > Supertonic), or Tray > Language is set to `Always English` |
 | Text is read in the wrong language | Detection is a guess for short or mixed text: set Tray > Language to `Always <language>`, or turn unwanted languages Off in Settings > Voice |
 | Slow first read | Turn on "Load the model at startup" |
+| "Kitten is not installed" or "The Kitten model file is not the expected version" | Settings > Kitten > Download (or `python -m vibetts.model_setup --kitten`); for the second message delete the Kitten files there and download them again |
+| Croatian has no Kitten voice | Kitten does not read Croatian: use Supertonic `F1` or a Higgs voice for it (Kokoro has none either) |
 
 ## Privacy
 
@@ -287,7 +300,9 @@ vibetts/
   tts.py                 Kokoro engine (soxr resampling to 44.1 kHz), streaming speaker, audio output, voice labels
   supertonic.py          Supertonic 3 engine (ONNX, 31 languages)
   higgs.py               Higgs Audio v3 engine (ONNX, about 100 languages, reference-clip voices)
-  model_setup.py         Kokoro, Supertonic and Higgs model downloader (also a CLI)
+  kitten.py              Kitten TTS 2 Mini engine (ONNX, 15 languages, 68 voices; pinned download table)
+  kitten_g2p.py          Kitten text-to-phoneme front end (English dictionaries and word model, espeak for the rest)
+  model_setup.py         Kokoro, Supertonic, Higgs and Kitten model downloader (also a CLI)
   overlay.py             status pill (tkinter)
   tray.py                tray icon and menu
   settings_ui.py         Settings window (tkinter + sv-ttk)
@@ -296,9 +311,12 @@ vibetts/
   single_instance.py     one running copy; second launch shows the window
   web/                   the web reader (HTML, CSS, JS; no build step)
 extension/               Chrome extension (Manifest V3, load unpacked)
-tests/
+models/                  downloaded voice models (kokoro files, supertonic-3, higgs-audio-v3, kitten-tts-2-mini)
+tests/                   unit tests (test_kitten.py covers the Kitten engine and front end)
 ```
 
 ## License
 
 MIT (placeholder). Kokoro-82M weights: Apache 2.0. Supertonic 3 model: OpenRAIL-M (downloaded separately; the inference code in `supertonic.py` is ported from the MIT-licensed `supertonic` SDK). Higgs Audio v3 weights: Boson AI Higgs Audio v3 Research and Non-Commercial License (downloaded separately, personal non-commercial use only; a commercial licence from Boson AI is needed for any product, app distribution or revenue).
+
+**Kitten TTS 2 Mini: licence not confirmed.** Kitten's model files are NOT part of this repository and are not bundled in the exe or in any zip. They are downloaded from Hugging Face and GitHub only when you ask for them (Settings > Kitten or `--kitten`). Their licence is unclear: the model card says Apache-2.0, but the project README on GitHub says the models are licensed separately and points to the Stellon Labs Community License, and issue #203 on the KittenML repository asks for written confirmation and has no answer. The stricter licence allows personal and non-commercial use only; commercial use needs registration with KittenML and distributing a product that uses the model has further conditions. If you plan any commercial use, check with KittenML first. The code in `kitten.py` and `kitten_g2p.py` is ported from the Apache-2.0 `kittenml` package and `misaki` (credited in the file headers); the English word list is CMUdict (BSD 2-clause, Carnegie Mellon University).

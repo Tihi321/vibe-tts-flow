@@ -1,4 +1,4 @@
-"""VibeTTS application: hotkey -> selected text -> Kokoro / Supertonic / Higgs -> speakers, plus tray and settings."""
+"""VibeTTS application: hotkey -> selected text -> Kokoro / Supertonic / Higgs / Kitten -> speakers, plus tray and settings."""
 from __future__ import annotations
 
 import argparse
@@ -25,6 +25,7 @@ from .config import (
     HIGGS_LANGUAGES,
     HIGGS_PREFIX,
     HIGGS_PRESETS,
+    KITTEN_PREFIX,
     LANGUAGE_NAMES,
     READ_AUTO,
     ROOT,
@@ -37,13 +38,17 @@ from .config import (
     enabled_languages,
     export_folder,
     is_higgs_voice,
+    is_kitten_voice,
     is_supertonic_voice,
+    kitten_voice_ids,
+    kitten_voice_languages,
     kokoro_voice_lang,
     load_config,
     resolve_path,
     save_config,
     voice_fits_language,
 )
+from .kitten import REDOWNLOAD_KITTEN  # cheap: onnxruntime loads with the engine
 from .logging_setup import setup_logging
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -60,6 +65,8 @@ MISSING_SUPERTONIC = "Supertonic is not installed: download it in Settings > Sup
 SUPERTONIC_HINT = "Download Supertonic in Settings"
 MISSING_HIGGS = "Higgs is not installed: download it in Settings > Higgs"
 HIGGS_HINT = "Download Higgs in Settings"
+MISSING_KITTEN = "Kitten is not installed: download it in Settings > Kitten"
+KITTEN_HINT = "Download Kitten in Settings"
 
 
 def _short(msg: str, limit: int = 60) -> str:
@@ -139,14 +146,38 @@ def higgs_voice_ready(s: SpeechConfig, voice: str, present: bool | None = None) 
     return voice in higgs_voice_ids(s)
 
 
+def _kt() -> Any:
+    """The vibetts.kitten module (the engine). Its import is cheap: onnxruntime and the
+    English data load only when an engine is created."""
+    from . import kitten
+
+    return kitten
+
+
+def kitten_dir(s: SpeechConfig) -> Path:
+    return resolve_path(s.kitten_dir)
+
+
+def kitten_present(s: SpeechConfig) -> bool:
+    try:
+        return bool(_kt().models_present(kitten_dir(s)))
+    except Exception:
+        log.debug("Kitten check failed", exc_info=True)
+        return False
+
+
 def voice_ready(s: SpeechConfig, voice: str) -> bool:
     """Are the model files for the engine that speaks `voice` present?"""
+    if is_kitten_voice(voice):
+        return kitten_present(s)
     if is_higgs_voice(voice):
         return higgs_voice_ready(s, voice)
     return supertonic_present(s) if is_supertonic_voice(voice) else models_present(s)
 
 
 def missing_message(voice: str) -> str:
+    if is_kitten_voice(voice):
+        return MISSING_KITTEN
     if is_higgs_voice(voice):
         return MISSING_HIGGS
     return MISSING_SUPERTONIC if is_supertonic_voice(voice) else MISSING_MODEL
@@ -154,15 +185,17 @@ def missing_message(voice: str) -> str:
 
 def setup_tab(voice: str) -> str:
     """The Settings tab with the Download panel for the engine that speaks `voice`."""
+    if is_kitten_voice(voice):
+        return "kitten"
     if is_higgs_voice(voice):
         return "higgs"
     return "supertonic" if is_supertonic_voice(voice) else "kokoro"
 
 
 class Route(NamedTuple):
-    """How one request is read: the engine (kokoro, supertonic or higgs), the voice id, the
-    language code and whether the wanted engine (`missing`: supertonic or higgs) is not
-    installed (another engine's voice reads it instead)."""
+    """How one request is read: the engine (kokoro, supertonic, higgs or kitten), the voice id,
+    the language code and whether the wanted engine (`missing`: supertonic, higgs or kitten) is
+    not installed (another engine's voice reads it instead)."""
     engine: str
     voice: str
     lang: str
@@ -206,23 +239,28 @@ def profile_lang(s: SpeechConfig, text: str) -> str:
 
 
 def route_for(s: SpeechConfig, text: str, lang: str | None = None,
-              supertonic_ok: bool | None = None, higgs_ok: bool | None = None) -> Route:
+              supertonic_ok: bool | None = None, higgs_ok: bool | None = None,
+              kitten_ok: bool | None = None) -> Route:
     """Engine, voice and language of one read. `lang` None: read_language or detection picks
-    it; the voice is that language's row. Supertonic or Higgs wanted but not installed: the
-    language's Supertonic voice (Higgs only, when Supertonic is installed and reads the
-    language), else the Kokoro voice of that language when Kokoro reads it, else Kokoro
-    English (all with fell_back)."""
+    it; the voice is that language's row. Supertonic, Higgs or Kitten wanted but not installed:
+    the language's Supertonic voice (Higgs and Kitten only, when Supertonic is installed and
+    reads the language), else the Kokoro voice of that language when Kokoro reads it, else
+    Kokoro English (all with fell_back)."""
     lang = lang or profile_lang(s, text)
     voice = voice_for_lang(s, lang)
-    if is_higgs_voice(voice):
-        if higgs_voice_ready(s, voice, higgs_ok):
+    if is_higgs_voice(voice) or is_kitten_voice(voice):
+        kitten = is_kitten_voice(voice)
+        if kitten and (kitten_present(s) if kitten_ok is None else kitten_ok):
+            return Route("kitten", voice, lang)
+        if not kitten and higgs_voice_ready(s, voice, higgs_ok):
             return Route("higgs", voice, lang)
+        missing = "kitten" if kitten else "higgs"
         if lang in SUPERTONIC_LANGUAGES and (
                 supertonic_present(s) if supertonic_ok is None else supertonic_ok):
-            return Route("supertonic", DEFAULT_SUPERTONIC_VOICE, lang, True, "higgs")
+            return Route("supertonic", DEFAULT_SUPERTONIC_VOICE, lang, True, missing)
         if lang in DEFAULT_KOKORO_VOICES:
-            return Route("kokoro", DEFAULT_KOKORO_VOICES[lang], lang, True, "higgs")
-        return Route("kokoro", kokoro_voice_of(s), "en", True, "higgs")
+            return Route("kokoro", DEFAULT_KOKORO_VOICES[lang], lang, True, missing)
+        return Route("kokoro", kokoro_voice_of(s), "en", True, missing)
     if not is_supertonic_voice(voice):
         return Route("kokoro", voice, lang)
     if supertonic_present(s) if supertonic_ok is None else supertonic_ok:
@@ -235,12 +273,19 @@ def route_for(s: SpeechConfig, text: str, lang: str | None = None,
 def route_request(s: SpeechConfig, text: str, voice: str | None = None,
                   lang: str | None = None) -> Route:
     """Route of an explicit request (export, MCP): without `voice` it is route_for. A Supertonic
-    voice reads its 31 languages, a Higgs voice its 100, a Kokoro voice only its own
-    (ValueError for another `lang`)."""
+    voice reads its 31 languages, a Higgs voice its 100, a Kitten voice the languages of its
+    list, a Kokoro voice only its own (ValueError for another `lang`)."""
     if lang is not None and lang not in ALL_LANGUAGES:
         raise ValueError(f"Unknown language '{lang}'")
     if not voice:
         return route_for(s, text, lang)
+    if is_kitten_voice(voice):
+        langs = kitten_voice_languages(voice)
+        got = lang or (langs[0] if len(langs) == 1 else profile_lang(s, text))
+        if got not in langs:
+            raise ValueError(f"Kitten voice '{voice}' reads "
+                             f"{', '.join(LANGUAGE_NAMES.get(c, c) for c in langs)} only")
+        return Route("kitten", voice, got)
     if is_supertonic_voice(voice) or is_higgs_voice(voice):
         higgs = is_higgs_voice(voice)
         got = lang or profile_lang(s, text)
@@ -284,29 +329,37 @@ def primary_voice(s: SpeechConfig) -> str:
 
 def profile_routes(s: SpeechConfig) -> list[Route]:
     """One route per distinct voice a read can use (what to preload)."""
-    ok, hok = supertonic_present(s), higgs_present(s)
+    ok, hok, kok = supertonic_present(s), higgs_present(s), kitten_present(s)
     routes: dict[str, Route] = {}
     for lang in _read_langs(s):
-        route = route_for(s, "", lang, ok, hok)
+        route = route_for(s, "", lang, ok, hok, kok)
         routes.setdefault(route.voice, route)
     return list(routes.values())
 
 
 _fallback_warned = False  # Supertonic missing
 _fallback_warned_higgs = False  # Higgs missing
+_fallback_warned_kitten = False  # Kitten missing
 
 
 def fallback_hint(route: Route) -> str:
     """The overlay hint for a fallback: which download is missing."""
-    return HIGGS_HINT if route.missing == "higgs" else SUPERTONIC_HINT
+    return {"higgs": HIGGS_HINT, "kitten": KITTEN_HINT}.get(route.missing, SUPERTONIC_HINT)
 
 
 def note_fallback(route: Route) -> bool:
-    """Log (once per session and engine) that the wanted engine (Supertonic or Higgs) is
-    missing and another voice reads instead. True the first time."""
-    global _fallback_warned, _fallback_warned_higgs
+    """Log (once per session and engine) that the wanted engine (Supertonic, Higgs or Kitten)
+    is missing and another voice reads instead. True the first time."""
+    global _fallback_warned, _fallback_warned_higgs, _fallback_warned_kitten
     if not route.fell_back:
         return False
+    if route.missing == "kitten":
+        if _fallback_warned_kitten:
+            return False
+        _fallback_warned_kitten = True
+        log.warning("Kitten is not installed: reading with the %s voice %s instead "
+                    "(download it in Settings > Kitten)", route.engine.title(), route.voice)
+        return True
     if route.missing == "higgs":
         if _fallback_warned_higgs:
             return False
@@ -389,16 +442,19 @@ def voices_in_file(path: Path) -> list[str]:
 
 class RoutingEngine:
     """Engine protocol over the loaded engines: synth goes to Supertonic for supertonic:
-    voices, to Higgs for higgs: voices, to Kokoro for the rest; voices() merges the lists."""
+    voices, to Higgs for higgs: voices, to Kitten for kitten: voices, to Kokoro for the rest;
+    voices() merges the lists."""
 
-    def __init__(self, kokoro: Any = None, supertonic: Any = None, higgs: Any = None):
+    def __init__(self, kokoro: Any = None, supertonic: Any = None, higgs: Any = None,
+                 kitten: Any = None):
         self.kokoro = kokoro
         self.supertonic = supertonic
         self.higgs = higgs
+        self.kitten = kitten
 
     def voices(self) -> list[str]:
         out: list[str] = []
-        for engine in (self.kokoro, self.supertonic, self.higgs):
+        for engine in (self.kokoro, self.supertonic, self.higgs, self.kitten):
             if engine is not None:
                 out += list(engine.voices())
         return out
@@ -407,6 +463,10 @@ class RoutingEngine:
 
     def synth(self, text: str, voice: str, speed: float, lang: str | None = None,
               cancel: Any = None):
+        if is_kitten_voice(voice):
+            if self.kitten is None:
+                raise RuntimeError(MISSING_KITTEN)
+            return self.kitten.synth(text, voice, speed, lang or "en")
         if is_higgs_voice(voice):
             if self.higgs is None:
                 raise RuntimeError(MISSING_HIGGS)
@@ -422,8 +482,17 @@ class RoutingEngine:
         return self.kokoro.synth(text, voice, speed, lang)
 
 
+def _kitten_warmup_language(s: SpeechConfig, voice: str, lang: str | None) -> str:
+    """The language to warm a Kitten voice up in: the one asked for, else the first row that
+    uses it, else its first language (a shared name used only in German must not load English)."""
+    langs = kitten_voice_languages(voice)
+    if lang in langs:
+        return lang
+    return next((c for c, v in s.language_voices.items() if v == voice and c in langs), langs[0])
+
+
 class EngineHolder:
-    """Loads one engine per family (Kokoro, Supertonic, Higgs) lazily or in the background and
+    """Loads one engine per family (Kokoro, Supertonic, Higgs, Kitten) lazily or in the background and
     reloads a family when its files / settings change. get() loads the family that speaks
     `voice` (default: the primary configured voice) and returns a RoutingEngine over
     everything loaded so far."""
@@ -436,26 +505,40 @@ class EngineHolder:
         self._supertonic_key: tuple | None = None
         self._higgs: Any = None
         self._higgs_key: tuple | None = None
+        self._kitten: Any = None
+        self._kitten_key: tuple | None = None
         self.on_loading = on_loading
 
     @property
     def loaded(self) -> Any:
         """A RoutingEngine over the loaded families, or None when nothing is loaded."""
         with self._lock:
-            if self._kokoro is None and self._supertonic is None and self._higgs is None:
+            if (self._kokoro is None and self._supertonic is None and self._higgs is None
+                    and self._kitten is None):
                 return None
-            return RoutingEngine(self._kokoro, self._supertonic, self._higgs)
+            return RoutingEngine(self._kokoro, self._supertonic, self._higgs, self._kitten)
 
-    def get(self, s: SpeechConfig, announce: bool = True, voice: str | None = None) -> Any:
+    def get(self, s: SpeechConfig, announce: bool = True, voice: str | None = None,
+            lang: str | None = None) -> Any:
         voice = voice or primary_voice(s)
         with self._lock:
-            if is_higgs_voice(voice):
+            if is_kitten_voice(voice):
+                self._ensure_kitten(s, announce, voice, lang)
+            elif is_higgs_voice(voice):
                 self._ensure_higgs(s, announce, voice)
             elif is_supertonic_voice(voice):
                 self._ensure_supertonic(s, announce, voice)
             else:
                 self._ensure_kokoro(s, voice, announce)
-            return RoutingEngine(self._kokoro, self._supertonic, self._higgs)
+            engine = RoutingEngine(self._kokoro, self._supertonic, self._higgs, self._kitten)
+        if is_kitten_voice(voice):
+            # outside the lock (a read in progress is not stalled): load what this job needs now,
+            # so deleting Kitten later cannot break it, even when the engine was already loaded
+            try:
+                engine.kitten.prepare(voice, _kitten_warmup_language(s, voice, lang))
+            except OSError:
+                raise RuntimeError(MISSING_KITTEN) from None
+        return engine
 
     def _ensure_kokoro(self, s: SpeechConfig, voice: str, announce: bool) -> None:
         from .tts import KokoroEngine, kokoro_voice_supported
@@ -516,6 +599,31 @@ class EngineHolder:
         """Drop the Higgs engine (4-5 GB of RAM): its files are deleted or no language uses it."""
         with self._lock:
             self._higgs, self._higgs_key = None, None
+
+    def _ensure_kitten(self, s: SpeechConfig, announce: bool, voice: str,
+                       lang: str | None = None) -> None:
+        key = (kitten_dir(s),)
+        if self._kitten is not None and self._kitten_key == key:
+            return
+        if not kitten_present(s):
+            raise RuntimeError(MISSING_KITTEN)
+        if announce:
+            self.on_loading()
+        self._kitten = None
+        engine = _kt().KittenEngine(key[0])
+        if not is_kitten_voice(voice):
+            voice = KITTEN_PREFIX + "eleanor"
+        try:
+            engine.synth("Ready.", voice, 1.0, _kitten_warmup_language(s, voice, lang))  # warm-up
+        except Exception:
+            log.warning("Kitten warm-up failed", exc_info=True)
+        self._kitten, self._kitten_key = engine, key
+
+    def unload_kitten(self) -> None:
+        """Drop the Kitten engine (about 0.8 GB in use): its files are deleted or no language
+        uses it."""
+        with self._lock:
+            self._kitten, self._kitten_key = None, None  # its English data goes with it
 
     def preload(self, s: SpeechConfig) -> None:
         """Load the engine(s) of the configured profile(s) in the background (those whose
@@ -585,6 +693,7 @@ class TTSApp:
                                on_start=self._on_speak_start, on_done=self._on_speak_done)
         self._speak_cfg: SpeechConfig = cfg.speech
         self._speak_voice: str | None = None  # voice of the request being spoken
+        self._speak_lang: str | None = None
         self.reading = ReadingSession(self)  # reader / extension playback state
         self.listener = HotkeyListener({"read": chord}, self._on_hotkey, self._on_escape)
 
@@ -603,6 +712,7 @@ class TTSApp:
             set_read_language=self._set_read_language,
             supertonic_available=lambda: supertonic_present(self.cfg.speech),
             higgs_available=lambda: higgs_present(self.cfg.speech),
+            kitten_available=lambda: kitten_present(self.cfg.speech),
             current_speed=lambda: self.cfg.speech.speed,
             set_speed=self._set_speed,
             is_autostart=autostart.is_enabled,
@@ -753,13 +863,14 @@ class TTSApp:
                            s.sentence_pause, s.volume, s.device, lang, on_chunk)
         self._speak_cfg = s
         self._speak_voice = voice
+        self._speak_lang = lang
         self._current = req
         self.overlay.show("processing", "Starting…")
         self.speaker.speak(req)
         return req
 
     def _engine_for_speaker(self) -> Any:
-        return self.engine.get(self._speak_cfg, voice=self._speak_voice)
+        return self.engine.get(self._speak_cfg, voice=self._speak_voice, lang=self._speak_lang)
 
     def stop(self) -> None:
         if self.speaker.busy:
@@ -806,6 +917,8 @@ class TTSApp:
                 self.open_settings("supertonic")
             elif MISSING_HIGGS in error:
                 self.open_settings("higgs")
+            elif MISSING_KITTEN in error or REDOWNLOAD_KITTEN in error:
+                self.open_settings("kitten")
         elif self._hint:
             hint, self._hint = self._hint, None
             self._flash("ok", hint, 3.0)
@@ -828,7 +941,7 @@ class TTSApp:
             cfg = copy.deepcopy(self.cfg)  # a snapshot: Settings may change while we run
             s = cfg.speech
             route = route_request(s, req.text, req.voice, req.lang)
-            engine = self.engine.get(s, announce=False, voice=route.voice)
+            engine = self.engine.get(s, announce=False, voice=route.voice, lang=route.lang)
             last = [ExportProgress(0, 0, 0.0)]
 
             def on_progress(p: ExportProgress) -> None:
@@ -878,7 +991,7 @@ class TTSApp:
                 else:
                     try:
                         route = route_request(s, req.text, req.voice, req.lang)
-                        engine = self.engine.get(s, announce=False, voice=route.voice)
+                        engine = self.engine.get(s, announce=False, voice=route.voice, lang=route.lang)
                         result = run_export(
                             engine, s, req, export_folder(cfg), None, cancel,
                             lambda: self._export_yield(idle, None, cancel),
@@ -1117,6 +1230,9 @@ class TTSApp:
                 higgs_present=lambda: higgs_present(self.cfg.speech),
                 higgs_changed=self._higgs_changed,
                 higgs_voices_dir=lambda: higgs_voices_dir(self.cfg.speech),
+                kitten_dir=lambda: kitten_dir(self.cfg.speech),
+                kitten_present=lambda: kitten_present(self.cfg.speech),
+                kitten_changed=self._kitten_changed,
                 output_devices=list_output_devices,
                 play_test=self._play_test,
                 stop=self.stop,
@@ -1206,6 +1322,14 @@ class TTSApp:
         self._preload()
         self._voices_changed()
 
+    def _kitten_changed(self) -> None:
+        """Called after a Kitten download or delete: reload, refresh the menus."""
+        global _fallback_warned_kitten
+        _fallback_warned_kitten = False
+        self.engine.unload_kitten()
+        self._preload()
+        self._voices_changed()
+
     def _higgs_changed(self) -> None:
         """Called after a Higgs download, delete or voice add / delete (on the Tk thread, so it
         returns at once): a worker unloads the engine, preloads it again if a language uses it
@@ -1227,6 +1351,11 @@ class TTSApp:
         if not any(is_higgs_voice(v) for v in s.language_voices.values() if v):
             self.engine.unload_higgs()
 
+    def _unload_unused_kitten(self, s: SpeechConfig) -> None:
+        """Free the Kitten engine's RAM when no language uses a Kitten voice any more."""
+        if not any(is_kitten_voice(v) for v in s.language_voices.values() if v):
+            self.engine.unload_kitten()
+
     def _set_show_on_start(self, value: bool) -> None:
         self.cfg.ui.show_settings_on_start = bool(value)
         self._save()
@@ -1246,6 +1375,7 @@ class TTSApp:
         self.cfg = new
         self.overlay.cfg = new.ui
         self._unload_unused_higgs(new.speech)
+        self._unload_unused_kitten(new.speech)
         self._sync_mcp()  # before any early return: MCP settings apply anyway
         self._sync_reader()
         try:
@@ -1283,7 +1413,7 @@ class TTSApp:
 
     def _voices(self) -> list[str]:
         """Kokoro voices (from the loaded engine, else read from the voices file), then
-        the Supertonic and the Higgs voices when those are installed."""
+        the Supertonic, the Higgs and the Kitten voices when those are installed."""
         out: list[str] = []
         loaded = self.engine.loaded
         if loaded is not None and loaded.kokoro is not None:
@@ -1299,10 +1429,12 @@ class TTSApp:
             out += supertonic_voice_ids()
         if higgs_present(self.cfg.speech):
             out += higgs_voice_ids(self.cfg.speech)
+        if kitten_present(self.cfg.speech):
+            out += kitten_voice_ids()
         return out
 
     def _set_voice(self, lang: str, voice: str) -> None:
-        """Pick the voice of one language: a Kokoro id of that language, a supertonic: or higgs:
+        """Pick the voice of one language: a Kokoro id of that language, a supertonic:, higgs: or kitten:
         id, or "" for Off (the last enabled language cannot be turned off)."""
         s = self.cfg.speech
         if lang not in ALL_LANGUAGES:
@@ -1317,6 +1449,7 @@ class TTSApp:
             s.read_language = READ_AUTO
         self._save()
         self._unload_unused_higgs(s)
+        self._unload_unused_kitten(s)
         self._preload()
         self._voices_changed()
 
@@ -1367,6 +1500,14 @@ class AgentBridge:
             raise ToolError(f"Unknown language '{lang}'. Call list_voices to get the valid codes.")
         if not voice:
             return
+        if is_kitten_voice(voice):
+            if not kitten_present(s):
+                raise ToolError(MISSING_KITTEN)
+            langs = kitten_voice_languages(voice)
+            if lang is not None and lang not in langs:
+                raise ToolError(f"Kitten voice '{voice}' reads "
+                                f"{', '.join(LANGUAGE_NAMES.get(c, c) for c in langs)} only.")
+            return
         if is_higgs_voice(voice):
             if not higgs_present(s):
                 raise ToolError(MISSING_HIGGS)
@@ -1399,7 +1540,9 @@ class AgentBridge:
         s = self.app.cfg.speech
         voices = []
         for v in self.app._voices():
-            if is_higgs_voice(v):
+            if is_kitten_voice(v):
+                engine, langs = "kitten", list(kitten_voice_languages(v))
+            elif is_higgs_voice(v):
                 engine, langs = "higgs", list(HIGGS_LANGUAGES)
             elif is_supertonic_voice(v):
                 engine, langs = "supertonic", list(SUPERTONIC_LANGUAGES)
@@ -1412,7 +1555,8 @@ class AgentBridge:
                 "language_voices": dict(s.language_voices),
                 "read_language": s.read_language,
                 "supertonic_installed": supertonic_present(s),
-                "higgs_installed": higgs_present(s)}
+                "higgs_installed": higgs_present(s),
+                "kitten_installed": kitten_present(s)}
 
     def synthesize_batch(self, args: dict) -> dict:
         from .export import ExportRequest, format_for
@@ -1690,7 +1834,10 @@ def say(cfg: Config, text: str, out: str | None = None, title: str = "",
         print(f"error: {e}", file=sys.stderr)
         return 1
     if not voice_ready(s, route.voice):
-        if is_higgs_voice(route.voice):
+        if is_kitten_voice(route.voice):
+            print(f"error: Kitten files missing ({s.kitten_dir}); "
+                  "run: python -m vibetts.model_setup --kitten", file=sys.stderr)
+        elif is_higgs_voice(route.voice):
             print(f"error: Higgs files missing ({s.higgs_dir}); "
                   "run: python -m vibetts.model_setup --higgs", file=sys.stderr)
         elif is_supertonic_voice(route.voice):
@@ -1705,11 +1852,11 @@ def say(cfg: Config, text: str, out: str | None = None, title: str = "",
         print("error: nothing to say", file=sys.stderr)
         return 1
     if note_fallback(route):
-        print(f"note: {'Higgs' if route.missing == 'higgs' else 'Supertonic'} is not installed; "
+        print(f"note: {route.missing.title()} is not installed; "
               f"reading with {route.voice} instead (python -m vibetts.model_setup "
               f"--{route.missing})", file=sys.stderr)
     t0 = time.perf_counter()
-    engine = EngineHolder().get(s, announce=False, voice=route.voice)  # loads, warms it up
+    engine = EngineHolder().get(s, announce=False, voice=route.voice, lang=route.lang)  # loads, warms it up
     print(f"model loaded in {time.perf_counter() - t0:.2f}s (voice {route.voice}, "
           f"language {route.lang})", flush=True)
     if out:
@@ -1770,7 +1917,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", "--wav", dest="out", metavar="PATH",
                         help="with --say / --doc: write an audio file (.wav or .mp3) instead")
     parser.add_argument("--voice", metavar="ID",
-                        help="with --say / --doc: the voice (af_heart, supertonic:F1, higgs:F1 ...); "
+                        help="with --say / --doc: the voice (af_heart, supertonic:F1, higgs:F1, kitten:giulia ...); "
                              "default: the configured voice of the text's language")
     parser.add_argument("--lang", metavar="CODE",
                         help="with --say / --doc: the language of the text (e.g. hr); "

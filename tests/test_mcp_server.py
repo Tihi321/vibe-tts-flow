@@ -323,6 +323,15 @@ def test_descriptions_mention_higgs(server):
     assert "higgs_installed" in tools["list_voices"]["description"]
 
 
+def test_descriptions_mention_kitten(server):
+    from vibetts import mcp_server
+
+    tools = {t["name"]: t for t in rpc(server, "tools/list")["result"]["tools"]}
+    assert "kitten:" in mcp_server.INSTRUCTIONS
+    assert "kitten:giulia" in tools["speak"]["inputSchema"]["properties"]["voice"]["description"]
+    assert "kitten_installed" in tools["list_voices"]["description"]
+
+
 def test_higgs_only_language_is_accepted(server, api):
     assert call(server, "synthesize_to_file", {"text": "x", "lang": "bs", "voice": "higgs:F1"})["isError"] is False
     assert api.calls[-1] == ("synth", {"text": "x", "lang": "bs", "voice": "higgs:F1"})

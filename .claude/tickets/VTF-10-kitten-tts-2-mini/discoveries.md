@@ -1,0 +1,14 @@
+- 2026-12-14 implementer: test_bridge_list_voices_and_check_voice_with_higgs replaces a._voices by hand, so it does not exercise the real _voices() (tests/test_app.py:~2227) - suggested: cover _voices() in a dedicated test (A8 now covers the Kitten part)
+- 2026-12-14 implementer: text-mode rewrites by scripts turn CRLF working files into LF; the eol-guard hook flagged tests/test_settings_ui.py (tests/test_settings_ui.py) - suggested: check line endings of touched files before commit
+- 2026-12-14 implementer: "1 in" becomes "one inche" in the English unit speller; the kittenml package has the same bug and it was kept for parity (vibetts/kitten_g2p.py:_units) - suggested: fix both places later
+- 2026-12-14 implementer: non-English espeak reads an emoji's name aloud, e.g. Italian "faccina con un gran sorriso" (vibetts/kitten_g2p.py:_other_language) - suggested: strip emoji in textprep
+- 2026-12-14 implementer: MCP list_voices orders Kitten voices by kitten_voice_ids() (English list first), so an Italian filter starts with shared English names, not Giulia (vibetts/app.py:AgentBridge.list_voices) - suggested: sort a language's own voices first
+- 2026-12-14 implementer: scripts/build.ps1 always writes to dist/ and build/ and deletes dist/VibeTTS first; a rebuild destroys the existing release (scripts/build.ps1:73) - suggested: an -OutDir parameter
+- 2026-12-14 implementer: test_json_content_type_411_413 is flaky (found by the checker) (tests/test_reader_server.py) - suggested: find the race and fix the test or the server
+- 2026-12-14 implementer: a Kitten engine can stay loaded when its row is toggled on and off quickly during preload (found by the checker; the preload thread finishes after the unload) (vibetts/app.py:EngineHolder.preload) - suggested: re-check the config after the load, or serialise preload and unload
+- 2026-12-14 implementer: the README list_voices row does not mention higgs_installed (README.md:90) - suggested: add it
+- 2026-12-14 implementer: deleting Kitten about 5 ms after its model starts loading gives a raw path error, not a clear message (vibetts/app.py) - suggested: wait for the load or refuse the delete while it loads
+- 2026-12-14 implementer: a Kitten file damaged on disk after download gives a technical message with no hint to download again (vibetts/kitten.py) - suggested: map the load error to a download-again message
+- 2026-12-14 implementer: no test covers the English part of KittenEngine.prepare (tests/test_kitten.py) - suggested: add one test for the English path
+- 2026-12-14 implementer: test_mcp_server.py::test_http_host_origin is flaky with WinError 10053, also without this change (tests/test_mcp_server.py) - suggested: fix the test or its socket handling
+- 2026-12-14 implementer: deleting an engine while its model loads freezes Settings for up to 2.1 s (vibetts/settings_ui.py) - suggested: run the delete off the UI thread

@@ -22,12 +22,14 @@ supertonic_steps = 8                 # 4 .. 16: fewer = faster, more = better qu
 higgs_dir = "models/higgs-audio-v3"  # Higgs Audio v3 model files (downloaded from Settings)
 higgs_voices_dir = "models/higgs-voices"  # your own Higgs voices (a clip + transcript per language)
 higgs_temperature = 0.8             # 0.3 .. 1.2: lower = steadier, higher = more varied
+kitten_dir = "models/kitten-tts-2-mini"  # Kitten TTS 2 Mini model files (downloaded from Settings)
 
 # One voice per language (101 languages). A voice is a Kokoro id (Kokoro reads en es fr hi it pt:
 # af_* am_* bf_* bm_* ef_* em_* ff_* hf_* hm_* if_* im_* pf_* pm_*), "supertonic:F1" .. "supertonic:M5"
 # (Supertonic 3 reads 31; download it in Settings), "higgs:F1" .. "higgs:M2" or "higgs:<your voice>"
 # (Higgs Audio v3 reads 100 languages, slower than real time on a CPU; personal non-commercial
-# use only; download it in Settings), or "" = Off (never detected or read).
+# use only; download it in Settings), "kitten:<name>" (Kitten TTS 2 Mini reads 15 languages, e.g.
+# "kitten:giulia" for Italian; download it in Settings > Kitten), or "" = Off (never detected or read).
 # Languages missing from this table use "supertonic:F1" (English: "af_heart"); languages only Higgs
 # reads (bs, sr, mk, sq, ca, ...) are Off.
 [speech.language_voices]
@@ -35,6 +37,7 @@ en = "af_heart"
 hr = "supertonic:F1"
 # es = "ef_dora"             # Spanish with Kokoro instead
 # de = "supertonic:M1"
+# it = "kitten:giulia"       # Italian with Kitten
 # ru = ""                    # Off
 # sr = "higgs:F1"            # Serbian, only Higgs reads it
 

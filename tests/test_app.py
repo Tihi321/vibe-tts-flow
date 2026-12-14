@@ -9,7 +9,8 @@ import numpy as np
 import pytest
 
 from vibetts import app
-from vibetts.config import ALL_LANGUAGES, Config, SpeechConfig
+from vibetts.config import ALL_LANGUAGES, Config, SpeechConfig, kitten_voice_ids
+from vibetts.kitten import REDOWNLOAD_KITTEN
 
 
 def test_engine_holder_missing_files(tmp_path):
@@ -84,6 +85,36 @@ def fake_higgs_voice_ids(voices_dir):
     return [f"higgs:{n}" for n in ("F1", "F2", "M1", "M2", *custom)]
 
 
+class FakeKitten:
+    instances: list = []
+
+    def __init__(self, model_dir):
+        self.model_dir, self.calls, self.prepared = model_dir, [], []
+        FakeKitten.instances.append(self)
+
+    def voices(self):
+        return kitten_voice_ids()
+
+    def synth(self, text, voice, speed, lang="en"):
+        self.calls.append((text, voice, speed, lang))
+        return np.ones(40, np.float32)
+
+    files_gone = False
+
+    def prepare(self, voice, lang="en"):
+        self.prepared.append((voice, lang))
+        if FakeKitten.files_gone:
+            raise FileNotFoundError("voices_en.npz")
+        return voice
+
+
+def install_kitten(s):
+    """Make the fake Kitten 'downloaded' for the SpeechConfig `s`."""
+    d = Path(s.kitten_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "ok").write_bytes(b"x")
+
+
 def install_higgs(s):
     """Make the fake Higgs 'downloaded' for the SpeechConfig `s`."""
     d = Path(s.higgs_dir)
@@ -113,12 +144,18 @@ def fakes(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "_hg", lambda: fake_hg)
     monkeypatch.setattr(app, "_fallback_warned", False)
     monkeypatch.setattr(app, "_fallback_warned_higgs", False)
+    FakeKitten.instances = []
+    FakeKitten.files_gone = False
+    fake_kt = types.SimpleNamespace(models_present=lambda d: (Path(d) / "ok").exists(),
+                                    KittenEngine=FakeKitten)
+    monkeypatch.setattr(app, "_kt", lambda: fake_kt)
+    monkeypatch.setattr(app, "_fallback_warned_kitten", False)
     model, voices = tmp_path / "m.onnx", tmp_path / "v.bin"
     model.write_bytes(b"x")
     voices.write_bytes(b"x")
     return SpeechConfig(model=str(model), voices=str(voices),
                         supertonic_dir=str(tmp_path / "st"), higgs_dir=str(tmp_path / "hg"),
-                        higgs_voices_dir=str(tmp_path / "hgv"))
+                        higgs_voices_dir=str(tmp_path / "hgv"), kitten_dir=str(tmp_path / "kt"))
 
 
 def test_holder_loads_once_and_reloads_on_new_files(fakes, tmp_path):
@@ -2222,6 +2259,8 @@ def test_settings_hooks_get_higgs_wiring(mapp, monkeypatch):
     assert hooks.higgs_dir() == Path(a.cfg.speech.higgs_dir)
     assert hooks.higgs_voices_dir() == Path(a.cfg.speech.higgs_voices_dir)
     assert hooks.higgs_present() is False and hooks.higgs_changed == a._higgs_changed
+    assert hooks.kitten_dir() == Path(a.cfg.speech.kitten_dir)
+    assert hooks.kitten_present() is False and hooks.kitten_changed == a._kitten_changed
 
 
 def test_bridge_list_voices_and_check_voice_with_higgs(bridge):
@@ -2247,17 +2286,38 @@ def test_bridge_list_voices_and_check_voice_with_higgs(bridge):
         b._check_voice(s, None, "xx")
     with pytest.raises(ToolError, match="higgs: voice"):
         b._check_voice(s, "af_heart", "bs")
+    # Kitten: refused while missing, then listed with the languages of each name
+    with pytest.raises(ToolError, match="Settings > Kitten"):
+        b._check_voice(s, "kitten:giulia", "it")
+    assert b.list_voices()["kitten_installed"] is False
+    install_kitten(s)
+    a._voices = lambda: ["af_heart", *app.higgs_voice_ids(s), *kitten_voice_ids()]
+    out = b.list_voices()
+    kt = {v["id"]: v for v in out["voices"] if v["engine"] == "kitten"}
+    assert len(kt) == 68 and out["kitten_installed"] is True
+    assert kt["kitten:giulia"]["languages"] == ["it"]
+    assert kt["kitten:giulia"]["label"] == "Giulia (Kitten, female)"
+    assert kt["kitten:eleanor"]["languages"] == ["en", "es", "it", "pt", "de", "ru"]
+    b._check_voice(s, "kitten:eleanor", "de")
+    with pytest.raises(ToolError, match="Kitten voice 'kitten:giulia' reads Italian only"):
+        b._check_voice(s, "kitten:giulia", "de")
 
 
 def test_tray_voices_menu_lists_higgs_voices_that_fit():
-    ids = ["af_heart", *app.supertonic_voice_ids(), "higgs:F1", "higgs:M2", "higgs:Anna"]
-    tray, calls = make_tray(voices=ids, languages=("en", "hr", "bs"),
+    ids = ["af_heart", *app.supertonic_voice_ids(), "higgs:F1", "higgs:M2", "higgs:Anna",
+           "kitten:marco", "kitten:giulia", "kitten:eleanor"]
+    tray, calls = make_tray(voices=ids, languages=("en", "hr", "bs", "it"),
                             current={"en": "af_heart", "hr": "higgs:F1", "bs": ""})
     langs = {g.text: [i.text for i in g.submenu.items] for g in tray._voice_menu().items}
     assert langs["Croatian"][-3:] == ["F1 (female)", "M2 (male)", "Anna (custom)"]
     assert len(langs["Croatian"]) == 1 + 10 + 3
     assert langs["Bosnian"] == ["Off", "F1 (female)", "M2 (male)", "Anna (custom)"]  # no Supertonic
-    assert langs["English"][-3:] == ["F1 (female)", "M2 (male)", "Anna (custom)"]
+    assert langs["English"][-4:] == ["F1 (female)", "M2 (male)", "Anna (custom)",
+                                     "Eleanor (Kitten, female)"]  # no other Kitten voice reads en
+    # Kitten voices follow the Kokoro, Supertonic and Higgs ones, in the order of the language's list
+    assert langs["Italian"][-3:] == ["Giulia (Kitten, female)", "Marco (Kitten, male)",
+                                     "Eleanor (Kitten, female)"]
+    assert not any("Kitten" in t for t in langs["Croatian"] + langs["Bosnian"])
     bs = tray._voice_menu().items[2]
     bs.submenu.items[1](tray._icon)
     assert calls == [("voice", "bs", "higgs:F1")]
@@ -2336,3 +2396,130 @@ def test_export_cancel_stops_higgs_mid_chunk(fakes, tmp_path):
     with pytest.raises(ExportCancelled):
         app.run_export(app.RoutingEngine(higgs=Slow("d", "v")), fakes, req, tmp_path, cancel=cancel)
     assert time.monotonic() - t0 < 3 and not (tmp_path / "x.wav").exists()
+
+
+# ---------------------------------------------------------------- Kitten (VTF-10)
+
+KT_SPEECH = dict(it="kitten:giulia", de="kitten:eleanor", hr="supertonic:F1")
+
+
+@pytest.mark.parametrize("installed, call, expected", [
+    # installed: Kitten reads it, with the language of the row
+    ("k", ("route_for", "x", "it"), app.Route("kitten", "kitten:giulia", "it")),
+    ("k", ("route_for", "x", "de"), app.Route("kitten", "kitten:eleanor", "de")),
+    # missing: Supertonic when it reads the language, else Kokoro of that language, else Kokoro English
+    ("s", ("route_for", "x", "it"), app.Route("supertonic", "supertonic:F1", "it", True, "kitten")),
+    ("", ("route_for", "x", "it"),
+     app.Route("kokoro", app.DEFAULT_KOKORO_VOICES["it"], "it", True, "kitten")),
+    ("", ("route_for", "x", "de"), app.Route("kokoro", "af_heart", "en", True, "kitten")),
+    # explicit voice: one language is used, a shared name follows `lang` or the detected language
+    ("k", ("route_request", "x", "kitten:giulia", None), app.Route("kitten", "kitten:giulia", "it")),
+    ("k", ("route_request", "x", "kitten:eleanor", "es"), app.Route("kitten", "kitten:eleanor", "es")),
+    ("k", ("route_request", DE_TEXT, "kitten:eleanor", None),
+     app.Route("kitten", "kitten:eleanor", "de")),
+    # a language the voice cannot read
+    ("k", ("route_request", "x", "kitten:giulia", "de"), "Kitten voice 'kitten:giulia' reads Italian only"),
+    ("k", ("route_request", "x", "kitten:eleanor", "hr"), "reads English, Spanish, Italian"),
+    ("k", ("route_request", HR_TEXT, "kitten:eleanor", None), "reads English, Spanish, Italian"),
+])
+def test_route_kitten(fakes, installed, call, expected):
+    s = _speech(fakes, **KT_SPEECH)
+    if "k" in installed:
+        install_kitten(s)
+    if "s" in installed:
+        install_supertonic(s)
+    fn, *args = call
+    if isinstance(expected, str):
+        with pytest.raises(ValueError, match=expected):
+            getattr(app, fn)(s, *args)
+    else:
+        assert getattr(app, fn)(s, *args) == expected
+
+
+def test_kitten_missing_helpers_notes_and_dispatch(fakes, caplog, tmp_path, capsys):
+    s = fakes
+    a = make_app(s)  # a failed read opens the Kitten tab: missing files and a wrong model version
+    a.tray = type("T", (), {"set_speaking": lambda self, v: None, "update_menu": lambda self: None})()
+    a.overlay = type("O", (), {"hide": lambda self: None, "show": lambda self, *x, **k: None})()
+    opened = []
+    a.open_settings = lambda tab=None, **kw: opened.append(tab)
+    for error in (app.MISSING_KITTEN, REDOWNLOAD_KITTEN + ": the model file is not the expected version, delete it first"):
+        a._current = req = object()
+        a._on_speak_done(req, error)
+    assert opened == ["kitten", "kitten"]
+    assert REDOWNLOAD_KITTEN in a.flashes[-1][1]  # still whole after the pill cuts the text
+    cfg = Config(speech=_speech(dataclasses.replace(s, kitten_dir=str(tmp_path / "none")), it="kitten:giulia"))
+    assert app.say(cfg, "Ciao a tutti, questa e una prova della voce.", str(tmp_path / "k.wav"),
+                   voice="kitten:giulia", lang="it") == 1
+    assert "Kitten files missing" in capsys.readouterr().err
+    assert app.voice_ready(s, "kitten:giulia") is False
+    assert app.missing_message("kitten:giulia") == app.MISSING_KITTEN
+    assert app.setup_tab("kitten:giulia") == "kitten"
+    install_kitten(s)
+    assert app.voice_ready(s, "kitten:giulia") is True
+    route = app.Route("kokoro", "af_heart", "en", True, "kitten")
+    assert app.fallback_hint(route) == app.KITTEN_HINT
+    with caplog.at_level("WARNING", logger="vibetts.app"):
+        assert app.note_fallback(route) is True and app.note_fallback(route) is False
+        # its own once-per-session flag: a missing Higgs still speaks up
+        assert app.note_fallback(app.Route("kokoro", "af_heart", "en", True, "higgs")) is True
+    assert "Kitten is not installed" in caplog.text
+    kt, k = FakeKitten("d"), FakeKokoro()
+    eng = app.RoutingEngine(k, None, None, kt)
+    eng.synth("a", "kitten:giulia", 1.0, "it")
+    eng.synth("b", "af_heart", 1.0)
+    assert kt.calls == [("a", "kitten:giulia", 1.0, "it")] and [c[0] for c in k.calls] == ["b"]
+    assert "kitten:giulia" in eng.voices()
+    with pytest.raises(RuntimeError, match="Settings > Kitten"):
+        app.RoutingEngine(k).synth("a", "kitten:giulia", 1.0, "it")
+
+
+def test_kitten_preloads_only_when_used_and_unloads_with_the_last_row(fakes):
+    install_kitten(fakes)
+    holder = app.EngineHolder()
+    holder.preload(fakes)  # installed, but no language uses it
+    for _ in range(100):
+        if holder.loaded is not None:
+            break
+        time.sleep(0.02)
+    assert holder.loaded.kitten is None and FakeKitten.instances == []
+    s = _speech(fakes, it="kitten:giulia")
+    holder = app.EngineHolder()
+    holder.preload(s)
+    for _ in range(100):
+        if holder.loaded is not None and holder.loaded.kitten is not None:
+            break
+        time.sleep(0.02)
+    eng = holder.loaded.kitten
+    assert eng.model_dir == Path(s.kitten_dir) and eng.calls == [("Ready.", "kitten:giulia", 1.0, "it")]
+    a = make_app(s)
+    a.cfg.speech.preload = False
+    a.engine.get(s, voice="kitten:giulia")
+    a._set_voice("de", "kitten:eleanor")  # a second row uses Kitten
+    a._set_voice("it", "")
+    assert a.engine.loaded.kitten is not None
+    a._set_voice("de", "")  # the last Kitten row is gone
+    assert a.engine.loaded is None
+    assert a._voices()[-68:] == kitten_voice_ids()
+    # a shared name used only by the German row warms up in German, and Settings > Save unloads
+    a._set_voice("de", "kitten:eleanor")
+    a.engine.get(a.cfg.speech, voice="kitten:eleanor")
+    assert a.engine.loaded.kitten.calls == [("Ready.", "kitten:eleanor", 1.0, "de")]
+    # N1: a job gets the data it needs when it gets the engine, even when the engine is loaded
+    # already; with the files gone it gets the "download Kitten" message, not a path error
+    held = a.engine.get(a.cfg.speech, voice="kitten:eleanor", lang="en").kitten
+    assert held.prepared == [("kitten:eleanor", "de"), ("kitten:eleanor", "en")]
+    FakeKitten.files_gone = True
+    with pytest.raises(RuntimeError, match="Settings > Kitten"):
+        a.engine.get(a.cfg.speech, voice="kitten:eleanor", lang="en")
+    FakeKitten.files_gone = False
+    # a requested language wins over the row that uses the voice
+    es = app.EngineHolder().get(a.cfg.speech, voice="kitten:eleanor", lang="es").kitten
+    assert es.calls == [("Ready.", "kitten:eleanor", 1.0, "es")]
+    new = Config(speech=_speech(a.cfg.speech, de="supertonic:F1"))
+    a.cfg = new
+    a.listener = type("L", (), {"set_bindings": lambda self, b: None})()
+    a.apply_config(new)
+    assert a.engine.loaded is None
+    a._kitten_changed()  # a download or delete reloads and refreshes the menus
+    assert a.tray.updates >= 1

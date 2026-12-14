@@ -16,8 +16,8 @@ from typing import Any, Callable, Protocol
 
 import numpy as np
 
-from .config import (HIGGS_PRESETS, SUPERTONIC_PREFIX, higgs_voice_name, is_higgs_voice,
-                     is_supertonic_voice)
+from .config import (HIGGS_PRESETS, KITTEN_MALE, SUPERTONIC_PREFIX, higgs_voice_name,
+                     is_higgs_voice, is_kitten_voice, is_supertonic_voice, kitten_voice_name)
 from .textprep import Chunk
 
 log = logging.getLogger(__name__)
@@ -43,13 +43,19 @@ def kokoro_voice_supported(voice: str) -> bool:
 
 
 def voice_supported(voice: str) -> bool:
-    """A Kokoro voice id (af_heart), a Supertonic one (supertonic:F1) or a Higgs one (higgs:F1)."""
-    return kokoro_voice_supported(voice) or is_supertonic_voice(voice) or is_higgs_voice(voice)
+    """A Kokoro voice id (af_heart), a Supertonic one (supertonic:F1), a Higgs one (higgs:F1)
+    or a Kitten one (kitten:giulia)."""
+    return (kokoro_voice_supported(voice) or is_supertonic_voice(voice) or is_higgs_voice(voice)
+            or is_kitten_voice(voice))
 
 
 def voice_label(voice: str) -> str:
     """'af_heart' -> 'Heart (American English, female)'; 'supertonic:F1' -> 'F1 (Supertonic, female)';
-    'higgs:F1' -> 'F1 (Higgs, female)'; 'higgs:Anna' (own clip) -> 'Anna (Higgs, custom)'."""
+    'higgs:F1' -> 'F1 (Higgs, female)'; 'higgs:Anna' (own clip) -> 'Anna (Higgs, custom)';
+    'kitten:giulia' -> 'Giulia (Kitten, female)'."""
+    if is_kitten_voice(voice):
+        name = kitten_voice_name(voice)
+        return f"{name.title()} (Kitten, {'male' if name in KITTEN_MALE else 'female'})"
     if is_higgs_voice(voice):
         name = higgs_voice_name(voice)
         if name not in HIGGS_PRESETS:

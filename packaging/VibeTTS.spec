@@ -36,6 +36,9 @@ hiddenimports = [
     # VTF-09: Higgs Audio v3 engine (lazy; the model is downloaded, the presets are bundled)
     "vibetts.higgs",
     "tokenizers",
+    # VTF-10: Kitten TTS 2 Mini engine and its text front end (lazy; the model is downloaded, not bundled)
+    "vibetts.kitten",
+    "vibetts.kitten_g2p",
     # VTF-04: export to audio files + local MCP server (all imported lazily)
     "vibetts.docload",
     "vibetts.export",

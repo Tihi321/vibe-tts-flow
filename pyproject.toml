@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "vibetts"
 dynamic = ["version"]
-description = "Read selected text aloud on Windows with local Kokoro and Supertonic voices"
+description = "Read selected text aloud on Windows with local Kokoro, Supertonic, Higgs and Kitten voices"
 requires-python = ">=3.11"
 dependencies = [
     "pynput",

@@ -341,3 +341,31 @@ def test_cli_higgs(tmp_path, monkeypatch, higgs_fake, capsys):
                         lambda p: types.SimpleNamespace(free=0))
     assert model_setup.main(["--higgs", "--dest", str(tmp_path)]) == 1
     assert "Not enough free disk space" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- Kitten
+
+def test_download_kitten_checks_sha256_and_uses_own_urls(tmp_path, monkeypatch):
+    import hashlib
+    files = (("a.bin", 4), ("g2p/us_gold.json", 6))
+    gold = "https://raw.githubusercontent.com/hexgrad/misaki/abc/misaki/data/us_gold.json"
+    urls = {"a.bin": model_setup.KITTEN_BASE_URL + "a.bin", "g2p/us_gold.json": gold}
+    sums = {"a.bin": hashlib.sha256(b"x" * 4).hexdigest(),
+            "g2p/us_gold.json": hashlib.sha256(b"x" * 6).hexdigest()}
+    monkeypatch.setattr(model_setup, "KITTEN_MODEL_FILES", files)
+    monkeypatch.setattr(model_setup._kitten, "FILE_URLS", urls)
+    monkeypatch.setattr(model_setup._kitten, "SHA256", {**sums, "g2p/us_gold.json": "0" * 64})
+    got = []
+    monkeypatch.setattr(model_setup.requests, "get",
+                        lambda url, **kw: got.append(url) or Resp(b"x" * dict(
+                            (urls[r], s) for r, s in files)[url]))
+    with pytest.raises(model_setup.SetupError, match="checksum"):
+        model_setup.download_kitten(tmp_path)
+    assert got == [urls["a.bin"], gold]                # the misaki file has its own URL
+    assert not (tmp_path / "g2p" / "us_gold.json").exists()
+    assert not list(tmp_path.rglob("*.part"))
+    monkeypatch.setattr(model_setup._kitten, "SHA256", sums)
+    model_setup.download_kitten(tmp_path)
+    assert model_setup.kitten_missing(tmp_path) == []
+    model_setup.delete_kitten(tmp_path)
+    assert model_setup.kitten_missing(tmp_path) == [p for p, _ in files]

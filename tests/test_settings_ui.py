@@ -167,6 +167,9 @@ class Recorder:
         self.hg_voices = Path("hg-voices")
         self.hg_present = False
         self.hg_changed = 0
+        self.kt_dir = Path("kt-models")
+        self.kt_present = False
+        self.kt_changed = 0
         self.tests: list[tuple] = []
 
     def hooks(self):
@@ -197,7 +200,9 @@ class Recorder:
             supertonic_dir=lambda: self.st_dir, supertonic_present=lambda: self.st_present,
             supertonic_changed=self._st_changed,
             higgs_dir=lambda: self.hg_dir, higgs_present=lambda: self.hg_present,
-            higgs_changed=self._hg_changed, higgs_voices_dir=lambda: self.hg_voices)
+            higgs_changed=self._hg_changed, higgs_voices_dir=lambda: self.hg_voices,
+            kitten_dir=lambda: self.kt_dir, kitten_present=lambda: self.kt_present,
+            kitten_changed=self._kt_changed)
 
     def _register_files(self, exts):
         self.calls.append(("register", list(exts)))
@@ -214,6 +219,9 @@ class Recorder:
 
     def _hg_changed(self):
         self.hg_changed += 1
+
+    def _kt_changed(self):
+        self.kt_changed += 1
 
     def _load_document(self, path):
         self.calls.append(("load", path))
@@ -266,12 +274,12 @@ def state(widget):
 
 
 def test_tabs(tk_root):
-    assert TABS == ("general", "voice", "export", "kokoro", "supertonic", "higgs", "mcp", "reader",
-                    "about")
+    assert TABS == ("general", "voice", "export", "kokoro", "supertonic", "kitten", "higgs", "mcp",
+                    "reader", "about")
     win = make_window(tk_root, Recorder())
     assert [win._nb.tab(i, "text") for i in range(len(TABS))] == [
-        "General", "Voice", "Export", "Kokoro", "Supertonic", "Higgs", "Agents (MCP)", "Reader",
-        "About"]
+        "General", "Voice", "Export", "Kokoro", "Supertonic", "Kitten", "Higgs", "Agents (MCP)",
+        "Reader", "About"]
 
 
 def pick_language(win, name):
@@ -297,14 +305,14 @@ def test_engine_choices_depend_on_language(tk_root):
     rec = Recorder()
     rec.voice_list = ["af_heart", "supertonic:F1", "bf_emma", "ef_dora", "em_alex", "ff_siwis"]
     win = make_window(tk_root, rec)
-    assert list(win._engine_combo.cget("values")) == ["Supertonic", "Kokoro", "Higgs", "Off"]
+    assert list(win._engine_combo.cget("values")) == ["Supertonic", "Kokoro", "Kitten", "Higgs", "Off"]
     pick_language(win, "Croatian")  # Kokoro does not read Croatian
     assert list(win._engine_combo.cget("values")) == ["Supertonic", "Higgs", "Off"]
     assert win._sel_engine.get() == "Supertonic"
     assert list(win._voice_combo.cget("values"))[0].startswith("supertonic:F1")
     assert len(win._voice_combo.cget("values")) == len(SUPERTONIC_VOICES)
     pick_language(win, "Spanish")
-    assert list(win._engine_combo.cget("values")) == ["Supertonic", "Kokoro", "Higgs", "Off"]
+    assert list(win._engine_combo.cget("values")) == ["Supertonic", "Kokoro", "Kitten", "Higgs", "Off"]
     win._sel_engine.set("Kokoro")
     assert win._lang_voices["es"] == "ef_dora"
     # only Spanish Kokoro voices, from the loaded list
@@ -1086,10 +1094,12 @@ def test_export_voice_lists_higgs_voices(tk_root):
 
 def test_engine_choices_per_language():
     assert settings_ui.engine_choices("hr") == ["Supertonic", "Higgs", "Off"]
-    assert settings_ui.engine_choices("es") == ["Supertonic", "Kokoro", "Higgs", "Off"]
-    assert settings_ui.engine_choices("bs") == ["Higgs", "Off"]
+    assert settings_ui.engine_choices("es") == ["Supertonic", "Kokoro", "Kitten", "Higgs", "Off"]
+    assert settings_ui.engine_choices("sw") == ["Kitten", "Higgs", "Off"]
     assert settings_ui.engine_choices("ja") == ["Supertonic", "Off"]
-    assert settings_ui.engine_choices("en") == ["Supertonic", "Kokoro", "Higgs", "Off"]
+    assert settings_ui.engine_choices("bs") == ["Higgs", "Off"]
+    assert settings_ui.engine_choices("en") == ["Supertonic", "Kokoro", "Kitten", "Higgs", "Off"]
+    assert settings_ui.engine_of("kitten:giulia") == "Kitten"
     assert settings_ui.engine_of("higgs:F1") == "Higgs"
     assert settings_ui.engine_of("supertonic:F1") == "Supertonic"
 
@@ -1489,3 +1499,59 @@ def test_higgs_play_test_uses_the_voices_language(tk_root, monkeypatch, tmp_path
     win._hg_play_test()
     assert calls[-1][0] == "higgs:F2" and calls[-1][2] == "en"
     assert rec.config.speech.language_voices["hr"] != "higgs:mine"  # a copy, not the live config
+
+
+# ---------------------------------------------------------------- kitten
+
+def test_kitten_voice_pick_and_save_round_trip(tk_root):
+    rec = Recorder()
+    rec.voice_list = ["af_heart", "kitten:giulia", "kitten:eleanor"]
+    win = make_window(tk_root, rec)
+    assert [v for v in win._export_voice_ids.values() if v] == [
+        "af_heart", "kitten:giulia", "kitten:eleanor"]
+    assert win._kokoro_voices == ["af_heart"]
+    pick_language(win, "Italian")
+    win._sel_engine.set("Kitten")
+    assert win._lang_voices["it"] == "kitten:giulia"
+    assert [v.split(" ")[0] for v in win._voice_combo.cget("values")][:2] == [
+        "kitten:giulia", "kitten:chiara"]
+    assert "Kitten tab" in win._supertonic_hint.cget("text")
+    win._sel_voice.set("kitten:eleanor  Eleanor (Kitten, female)")
+    win._sel_engine.set("Kokoro")
+    win._sel_engine.set("Kitten")  # remembers the row's last Kitten voice
+    assert win._lang_voices["it"] == "kitten:eleanor"
+    assert win.save() is True and rec.config.speech.language_voices["it"] == "kitten:eleanor"
+
+
+def test_kitten_tab_download_and_delete(tk_root, monkeypatch, tmp_path):
+    state_ = {"installed": False, "downloads": [], "deletes": []}
+
+    def download(dest, progress=None, cancel=None):
+        state_["downloads"].append(dest)
+        progress(50_000_000, 154_000_000)
+        state_["installed"] = True
+
+    def delete(dest):
+        state_["deletes"].append(dest)
+        state_["installed"] = False
+
+    monkeypatch.setattr(model_setup, "kitten_missing",
+                        lambda d: [] if state_["installed"] else ["voices_it.npz"])
+    monkeypatch.setattr(model_setup, "download_kitten", download)
+    monkeypatch.setattr(model_setup, "delete_kitten", delete)
+    monkeypatch.setattr(settings_ui.messagebox, "askyesno", lambda *a, **k: True)
+    rec = Recorder()
+    rec.kt_dir = tmp_path
+    win = SettingsWindow(tk_root, rec.hooks(), lambda fn: fn(), lambda fn: fn())
+    try:
+        win.show("kitten", download=True)  # opens on the tab and starts the download
+    except tk.TclError:
+        pytest.skip("settings window cannot be built headless")
+    assert TABS[win._nb.index(win._nb.select())] == "kitten"
+    assert state_["downloads"] == [tmp_path] and rec.kt_changed == 1
+    assert win._kt_status.cget("text").startswith("Installed")
+    assert state(win._kt_dl_btn) == "disabled" and state(win._kt_del_btn) == "normal"
+    win._kt_del_btn.invoke()
+    assert state_["deletes"] == [tmp_path] and rec.kt_changed == 2 and "stop" in rec.calls
+    assert win._kt_status.cget("text") == "Not installed"
+    assert "154 MB" in settings_ui.KITTEN_NOTE and "not confirmed" in settings_ui.KITTEN_NOTE

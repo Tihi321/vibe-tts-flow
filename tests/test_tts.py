@@ -181,6 +181,12 @@ def test_higgs_voice_support_and_labels():
     assert voice_label("higgs:Anna") == "Anna (Higgs, custom)"
 
 
+def test_kitten_voice_support_and_labels():
+    assert voice_supported("kitten:giulia") and not voice_supported("kitten:nobody")
+    assert voice_label("kitten:giulia") == "Giulia (Kitten, female)"
+    assert voice_label("kitten:marco") == "Marco (Kitten, male)"
+
+
 def test_unsupported_voice_ids():
     assert not voice_supported("ox_foo") and not voice_supported("omni:default")
     assert voice_label("omni:default") == "omni:default"  # unknown ids are shown as is

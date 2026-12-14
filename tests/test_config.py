@@ -99,7 +99,8 @@ def test_language_voices_round_trip(tmp_path):
 @pytest.mark.parametrize("lang,bad", [
     ("hr", "af_heart"), ("en", "ef_dora"), ("es", "af_heart"), ("hr", "ef_dora"),
     ("en", "jf_alpha"), ("de", "heart"), ("fr", "supertonic:F6"), ("it", "omni:alma"),
-    ("en", "supertonic"),
+    ("en", "supertonic"), ("hr", "kitten:giulia"), ("it", "kitten:javier"), ("fr", "kitten:eleanor"),
+    ("en", "kitten:giulia"), ("de", "kitten:"),
 ])
 def test_invalid_language_voice_falls_back(lang, bad):
     s = config_from_dict({"speech": {"language_voices": {lang: bad}}}).speech
@@ -108,7 +109,8 @@ def test_invalid_language_voice_falls_back(lang, bad):
 
 def test_valid_language_voices_are_kept():
     voices = {"en": "bf_emma", "es": "em_alex", "fr": "ff_siwis", "hi": "hm_omega",
-              "it": "if_sara", "pt": "pm_santa", "hr": "supertonic:M5", "en2": "x"}
+              "it": "if_sara", "pt": "pm_santa", "hr": "supertonic:M5", "en2": "x",
+              "tr": "kitten:elif", "de": "kitten:eleanor", "ko": "kitten:minjun"}
     s = config_from_dict({"speech": {"language_voices": voices}}).speech
     for code, voice in voices.items():
         if code != "en2":
@@ -329,9 +331,11 @@ def test_higgs_only_language_rows_are_validated():
 def test_old_config_loads_unchanged():
     old = {c: ("af_heart" if c == "en" else "supertonic:F1") for c in SUPERTONIC_LANGUAGES}
     old["es"] = "ef_dora"
+    old["it"] = "kitten:giulia"
     s = config_from_dict({"speech": {"language_voices": old}}).speech
     assert all(s.language_voices[c] == v for c, v in old.items())
     assert all(s.language_voices[c] == "" for c in ALL_LANGUAGES[31:])
+    assert s.kitten_dir == "models/kitten-tts-2-mini"
 
 
 def test_higgs_settings_defaults_clamp_and_round_trip(tmp_path):
@@ -355,3 +359,27 @@ def test_example_config_has_the_higgs_keys():
         assert key in text
     s = config_from_dict(tomllib.loads(text)).speech
     assert s.higgs_temperature == 0.8
+
+
+# ---------------------------------------------------------------- Kitten (VTF-10)
+
+def test_kitten_voice_tables():
+    from vibetts import kitten
+    from vibetts.config import (KITTEN_LANGUAGES, KITTEN_MALE, KITTEN_SHARED, KITTEN_VOICES,
+                                is_kitten_voice, kitten_voice_ids, kitten_voice_languages,
+                                kitten_voice_name)
+
+    assert len(KITTEN_LANGUAGES) == 15 and set(KITTEN_LANGUAGES) <= set(ALL_LANGUAGES)
+    assert sum(len(v) for v in KITTEN_VOICES.values()) == 113
+    assert len(kitten_voice_ids()) == 68 and len(set(kitten_voice_ids())) == 68
+    assert KITTEN_MALE <= {n for v in KITTEN_VOICES.values() for n in v}
+    assert kitten_voice_ids("it")[:2] == ["kitten:giulia", "kitten:chiara"]
+    assert kitten_voice_ids("it")[4:] == ["kitten:" + n for n in KITTEN_SHARED]
+    assert kitten_voice_languages("kitten:giulia") == ("it",) and kitten_voice_name("kitten:giulia") == "giulia"
+    assert kitten_voice_languages("kitten:eleanor") == ("en", "es", "it", "pt", "de", "ru")
+    assert kitten_voice_languages("kitten:nobody") == () == kitten_voice_languages("af_heart")
+    assert is_kitten_voice("kitten:zeynep") and not is_kitten_voice("kitten:x")
+    assert voice_fits_language("kitten:eleanor", "de") and not voice_fits_language("kitten:eleanor", "fr")
+    assert Config().speech.language_voices["it"] == "supertonic:F1"  # no default moved
+    assert sum(size for _, size in kitten.MODEL_FILES) == kitten.DOWNLOAD_BYTES == 154_303_394
+    assert set(kitten.SHA256) == set(kitten.FILE_URLS) == {p for p, _ in kitten.MODEL_FILES}

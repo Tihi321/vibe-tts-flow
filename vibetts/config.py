@@ -92,6 +92,34 @@ HIGGS_LANGUAGE_NAMES = {
     "zh": "Chinese", "zu": "Zulu",
 }
 HIGGS_LANGUAGES = tuple(HIGGS_LANGUAGE_NAMES)
+KITTEN_PREFIX = "kitten:"
+# English names that en, es, it, pt, de and ru have voice data for; offered after a language's own.
+KITTEN_SHARED = ("eleanor", "martha", "serena", "iris", "grace", "edith", "diana", "otis", "vincent")
+# language -> voice names, the language's own voices first, then the shared English names.
+KITTEN_VOICES: dict[str, tuple[str, ...]] = {
+    "en": ("eleanor", "martha", "serena", "iris", "grace", "edith", "diana", "otis", "vincent",
+           "max", "danny"),
+    "es": ("lucia", "carmen", "javier", "diego") + KITTEN_SHARED,
+    "it": ("giulia", "chiara", "marco", "luca") + KITTEN_SHARED,
+    "pt": ("beatriz", "camila", "rafael", "thiago") + KITTEN_SHARED,
+    "de": ("lena", "greta", "jonas", "felix") + KITTEN_SHARED,
+    "ru": ("anastasia", "natasha", "dmitri", "ivan") + KITTEN_SHARED,
+    "fr": ("camille", "chloe", "manon", "louis", "antoine", "julien", "mathis", "etienne"),
+    "hi": ("priya", "ananya", "arjun", "vikram"),
+    "da": ("freja", "mads", "rasmus"),
+    "fi": ("aino", "helmi", "eero", "juho", "ville"),
+    "ko": ("seoyeon", "minjun", "jihoon"),
+    "nl": ("sanne", "fenna", "daan", "bram", "joris"),
+    "sv": ("astrid", "elsa", "oskar"),
+    "sw": ("zawadi", "neema", "baraka", "juma"),
+    "tr": ("elif", "zeynep"),
+}
+KITTEN_LANGUAGES = tuple(KITTEN_VOICES)  # the 15 codes Kitten TTS 2 Mini reads
+KITTEN_MALE = frozenset({
+    "otis", "vincent", "max", "danny", "javier", "diego", "marco", "luca", "rafael", "thiago",
+    "jonas", "felix", "dmitri", "ivan", "louis", "antoine", "julien", "mathis", "etienne",
+    "arjun", "vikram", "mads", "rasmus", "eero", "juho", "ville", "minjun", "jihoon", "daan",
+    "bram", "joris", "oskar", "baraka", "juma"})
 LANGUAGE_NAMES = {**SUPERTONIC_LANGUAGE_NAMES, **HIGGS_LANGUAGE_NAMES}
 # English, the other Supertonic codes in their order, then the Higgs-only codes sorted by name.
 ALL_LANGUAGES = SUPERTONIC_LANGUAGES + tuple(sorted(
@@ -126,9 +154,37 @@ def higgs_voice_name(voice: str) -> str:
     return voice[len(HIGGS_PREFIX):]
 
 
+def is_kitten_voice(voice: str) -> bool:
+    """'kitten:giulia': the prefix and a name some Kitten language lists."""
+    return voice.startswith(KITTEN_PREFIX) and bool(kitten_voice_languages(voice))
+
+
+def kitten_voice_name(voice: str) -> str:
+    """'kitten:giulia' -> 'giulia'."""
+    return voice[len(KITTEN_PREFIX):]
+
+
+def kitten_voice_languages(voice: str) -> tuple[str, ...]:
+    """Codes whose Kitten list holds this voice's name; () when it is not a Kitten voice."""
+    if not voice.startswith(KITTEN_PREFIX):
+        return ()
+    name = kitten_voice_name(voice)
+    return tuple(c for c, names in KITTEN_VOICES.items() if name in names)
+
+
+def kitten_voice_ids(lang: str | None = None) -> list[str]:
+    """Kitten ids of one language in list order, or every name once (68) when `lang` is None."""
+    if lang is not None:
+        return [KITTEN_PREFIX + n for n in KITTEN_VOICES.get(lang, ())]
+    names = dict.fromkeys(n for ns in KITTEN_VOICES.values() for n in ns)
+    return [KITTEN_PREFIX + n for n in names]
+
+
 def voice_fits_language(voice: str, lang: str) -> bool:
-    """Can `voice` read `lang`? Supertonic voices read its 31, Higgs voices its 100; a Kokoro
-    voice only its own."""
+    """Can `voice` read `lang`? Supertonic voices read its 31, Higgs voices its 100, Kitten
+    voices the languages that list them; a Kokoro voice only its own."""
+    if voice.startswith(KITTEN_PREFIX):
+        return lang in kitten_voice_languages(voice)
     if is_supertonic_voice(voice):
         return lang in SUPERTONIC_LANGUAGES
     if is_higgs_voice(voice):
@@ -151,7 +207,7 @@ class SpeechConfig:
     device: str = ""             # "" = Windows default output, or part of the device name
     preload: bool = True         # load the model at startup so the first read starts at once
     # language code -> voice: a Kokoro id (af_heart, ef_dora), "supertonic:F1" .. "supertonic:M5",
-    # "higgs:<name>", or "" = Off (never detected, never offered)
+    # "higgs:<name>", "kitten:<name>", or "" = Off (never detected, never offered)
     language_voices: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_LANGUAGE_VOICES))
     read_language: str = "auto"             # auto: detect the language of each read | a language code
     supertonic_dir: str = "models/supertonic-3"  # Supertonic model files, downloaded from Settings
@@ -159,6 +215,7 @@ class SpeechConfig:
     higgs_dir: str = "models/higgs-audio-v3"      # Higgs model files, downloaded from Settings
     higgs_voices_dir: str = "models/higgs-voices"  # your own Higgs voices (clip + transcript)
     higgs_temperature: float = 0.8          # 0.3 .. 1.2: lower = steadier, higher = more varied
+    kitten_dir: str = "models/kitten-tts-2-mini"  # Kitten model files, downloaded from Settings
 
 
 @dataclass
