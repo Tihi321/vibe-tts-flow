@@ -305,8 +305,24 @@ class ReaderServer:
 
             do_OPTIONS = do_PATCH = do_HEAD = _not_allowed
 
+            def _drain_unread_body(self) -> None:
+                # Closing the socket with unread request data makes Windows send RST and the
+                # client can lose the response, so consume a small unread body before replying.
+                if self._body_read:
+                    return
+                self._body_read = True
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    n = 0
+                if 0 < n <= MAX_JSON_BYTES:
+                    self.rfile.read(n)
+                elif n > 0:
+                    self.close_connection = True
+
             def _dispatch(self) -> None:
                 method = self.command
+                self._body_read = False
                 try:
                     if not server._host_allowed(self.headers.get("Host")):
                         raise _HttpError(403, "Forbidden host")
@@ -336,6 +352,7 @@ class ReaderServer:
                     req = _Request(self, parse_qs(parts.query))
                     self._send_json(200, handler(req, **kwargs))
                 except _HttpError as e:
+                    self._drain_unread_body()
                     self._send_error(e.status, e.message or "Error")
                 except (ReadingError, LibraryError, ValueError) as e:
                     self._send_error(400, str(e))
@@ -383,6 +400,7 @@ class _Request:
             if not (optional and self.headers.get("Content-Length") in (None, "0")):
                 raise _HttpError(415, "Content-Type must be application/json")
         length = self._length(MAX_JSON_BYTES) if self.headers.get("Content-Length") is not None or not optional else 0
+        self._h._body_read = True
         raw = self._h.rfile.read(length) if length else b""
         if not raw.strip():
             if optional:
@@ -399,4 +417,6 @@ class _Request:
     def binary_body(self, limit: int) -> bytes:
         if self._ctype() != "application/octet-stream":
             raise _HttpError(415, "Content-Type must be application/octet-stream")
-        return self._h.rfile.read(self._length(limit))
+        length = self._length(limit)
+        self._h._body_read = True
+        return self._h.rfile.read(length)

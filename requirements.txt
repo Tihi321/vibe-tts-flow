@@ -11,6 +11,6 @@ kokoro-onnx
 pypdf>=4
 lameenc>=1.7
 soxr
-tokenizers
+tokenizers>=0.21,<1
 py3langid
 pytest

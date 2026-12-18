@@ -229,22 +229,36 @@ class McpServer:
 
             do_GET = do_DELETE = do_PUT = do_PATCH = _method_not_allowed
 
+            def _reject(self, status: int) -> None:
+                # Drain the unread request body first: closing the socket with
+                # unread data makes Windows send RST, and the client can lose
+                # the response.
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    n = 0
+                if 0 < n <= max(server._max_body, 1 << 20):
+                    self.rfile.read(n)
+                else:
+                    self.close_connection = True
+                self._send(status)
+
             def do_POST(self) -> None:
                 if self.path.split("?", 1)[0] != server._path:
-                    return self._send(404)
+                    return self._reject(404)
                 p = server.port
                 allowed_hosts = {f"127.0.0.1:{p}", f"localhost:{p}"}
                 if (self.headers.get("Host") or "").lower() not in allowed_hosts:
-                    return self._send(403)
+                    return self._reject(403)
                 origin = self.headers.get("Origin")
                 if origin is not None and origin.lower() not in {f"http://{h}" for h in allowed_hosts}:
-                    return self._send(403)
+                    return self._reject(403)
                 pv = self.headers.get("MCP-Protocol-Version")
                 if pv is not None and pv not in PROTOCOL_VERSIONS:
-                    return self._send(400)
+                    return self._reject(400)
                 ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
                 if ctype and ctype != "application/json":
-                    return self._send(415)
+                    return self._reject(415)
                 cl = self.headers.get("Content-Length")
                 if cl is None:
                     return self._send(411)
@@ -255,7 +269,7 @@ class McpServer:
                 except ValueError:
                     return self._send(400)
                 if length > server._max_body:
-                    return self._send(413)
+                    return self._reject(413)
                 raw = self.rfile.read(length)
                 try:
                     payload = json.loads(raw.decode("utf-8"))
