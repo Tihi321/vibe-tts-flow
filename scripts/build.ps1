@@ -8,6 +8,7 @@
   powershell -ExecutionPolicy Bypass -File scripts\build.ps1
   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -SkipTests -NoModel
 .NOTES
+  Creates .venv (Python 3.11+) first if it is missing or broken.
   Never copies config.toml or logs. The model files are downloaded once into build\models
   (cached). After the build, dist\VibeTTS holds the model too, so VibeTTS.exe runs as is.
 #>
@@ -21,15 +22,41 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $root
 
-$python = Join-Path $root '.venv\Scripts\python.exe'
-if (-not (Test-Path $python)) {
-    Write-Error "Missing $python. Create the venv first: python -m venv .venv"
-}
-
 function Invoke-Native {
     param([string]$What, [scriptblock]$Cmd)
     & $Cmd
     if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE)" }
+}
+
+# Returns the command line (exe + args) of a working Python >= 3.11, or $null.
+function Find-BasePython {
+    $check = 'import sys; print(sys.version_info >= (3, 11))'
+    $candidates = @(
+        @{ Exe = 'py';     Args = @('-3') },
+        @{ Exe = 'python'; Args = @() }
+    )
+    foreach ($c in $candidates) {
+        if (-not (Get-Command $c.Exe -ErrorAction SilentlyContinue)) { continue }
+        try {
+            # The WindowsApps python.exe Store stub fails or prints nothing here.
+            $out = & $c.Exe @($c.Args) -c $check 2>$null
+            if ($LASTEXITCODE -eq 0 -and "$out".Trim() -eq 'True') { return $c }
+        } catch { }
+    }
+    return $null
+}
+
+$venvDir = Join-Path $root '.venv'
+$python = Join-Path $venvDir 'Scripts\python.exe'
+if (-not (Test-Path $python)) {
+    Write-Host "== Creating virtual environment" -ForegroundColor Cyan
+    $base = Find-BasePython
+    if (-not $base) { throw "No Python 3.11 or newer found (tried 'py -3' and 'python'). Install Python 3.11+ and re-run." }
+    $venvArgs = @('-m', 'venv')
+    if (Test-Path $venvDir) { $venvArgs += '--clear' }   # broken .venv: recreate
+    Invoke-Native "venv creation" { & $base.Exe @($base.Args) @venvArgs $venvDir }
+    if (-not (Test-Path $python)) { throw "Virtual environment creation did not produce $python" }
+    Invoke-Native "pip upgrade" { & $python -m pip install --upgrade pip }
 }
 
 function New-Zip {
